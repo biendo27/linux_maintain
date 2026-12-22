@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -126,6 +127,11 @@ func responseFor(root string, args []string) any {
 		write(agentFile, contents)
 		write(indexFile, digest(root, contents))
 		switch fail {
+		case "delayed":
+			child := exec.Command("/bin/sh", "-c", `trap "" TERM; echo ready > writer-ready; sleep .6; echo late > .codex/agents/writer.toml`)
+			if child.Run() != nil {
+				os.Exit(1)
+			}
 		case "refresh":
 			os.Exit(3)
 		case "config":

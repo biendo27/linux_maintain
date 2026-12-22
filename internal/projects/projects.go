@@ -2,7 +2,6 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,13 +64,10 @@ func (p project) query(args ...string) (response, error) {
 	cmdArgs = append(cmdArgs, "--no-interactive", "--json")
 	for attempt := 0; ; attempt++ {
 		ctx, cancel := context.WithTimeout(p.ctx, timeout)
-		cmd := exec.CommandContext(ctx, "ak", cmdArgs...)
-		cmd.WaitDelay = 5 * time.Second
+		cmd := exec.Command("ak", cmdArgs...)
 		cmd.Dir = p.root
 		cmd.Env = append(cmd.Environ(), "AK_NO_AUTO_UPDATE=1")
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		raw, err := cmd.Output()
+		raw, stderr, err := runAK(ctx, cmd, args[0] == "kit")
 		cancel()
 		if err == nil {
 			var result struct{ Data map[string]json.RawMessage }
@@ -94,7 +90,7 @@ func (p project) query(args ...string) (response, error) {
 			}
 			return decoded.Data, err
 		}
-		delay, retry := api.RetryDelay(stderr.String()+string(raw), attempt)
+		delay, retry := api.RetryDelay(stderr+string(raw), attempt)
 		if p.models || attempt >= 3 || !retry || p.ctx.Err() != nil {
 			return out, fmt.Errorf("ak %s failed (%w)", args[0], err)
 		}

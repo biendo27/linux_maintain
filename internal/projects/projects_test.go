@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/biendo27/linux_maintain/internal/api"
 )
@@ -190,5 +191,41 @@ func TestUpdate(t *testing.T) {
 		} else if r.status["AgentKit snapshot retention"] != "skipped" {
 			t.Fatal(r.steps, r.status)
 		}
+	}
+}
+
+func TestCancelRefreshStopsDelayedWriter(t *testing.T) {
+	_, root := fixture(t)
+	t.Setenv("FAIL", "delayed")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Models(ctx, []string{root}) }()
+	for {
+		if _, err := os.Stat(filepath.Join(root, "writer-ready")); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("refresh exited before starting its writer: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("canceled refresh succeeded")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("canceled refresh did not stop promptly")
+	}
+	path := filepath.Join(root, agentFile)
+	if read(t, path) != initialAgent {
+		t.Fatal("rollback did not restore the agent")
+	}
+	time.Sleep(800 * time.Millisecond)
+	if read(t, path) != initialAgent {
+		t.Fatal("child overwrote the restored agent")
 	}
 }
