@@ -19,3 +19,9 @@
 !/scripts/tests/test_update_*.py
 !/scripts/tests/test_snap_retention.py
 !/scripts/tests/test_antigravity_updates.py
+!/go.mod
+!/go.sum
+!/internal/
+!/cmd/
+!/docs/
+!/Makefile
