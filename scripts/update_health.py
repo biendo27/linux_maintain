@@ -7,6 +7,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import update_antigravity
 from update_runtime import ENV, HOME, SCRIPTS, probe
 
 ROUTER = "9router.service"
@@ -120,6 +121,7 @@ def baseline():
     names = [k for k, cmd in PROBES.items() if shutil.which(cmd[0])]
     return {
         "versions": versions(names),
+        "antigravity": update_antigravity.managed(HOME),
         "packages": packages(),
         "services": {x: failed_units(x) for x in (False, True)},
         "router": service_status(True, ROUTER),
@@ -169,6 +171,8 @@ def health(run, before):
         "failed" if broken else "ok",
         ", ".join(broken) if broken else f"{len(current)} tools, {len(changes)} version changes",
     )
+    if before.get("antigravity"):
+        update_antigravity.report(run, HOME)
     zshrc = Path(os.environ.get("ZDOTDIR", HOME)) / ".zshrc"
     shell = SCRIPTS.parent / "functions/update/update-all"
     files = [shell, shell.with_name("maintain"), SCRIPTS / "update-scrcpy.zsh"]

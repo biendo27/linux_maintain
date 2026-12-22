@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import update_runtime
+import update_antigravity
 from update_health import ROUTER, baseline, health, version
 from update_mole import clean_mole, optimize_mole, update_mole
 from update_runtime import HOME, PYTHON, SCRIPTS, Run, lock_run, probe
@@ -148,18 +149,21 @@ def desktop(run, sudo):
         list(pool.map(lambda n: extra_app(run, n, sudo), checks))
     for name in installs:
         extra_app(run, name, sudo)
+    if (HOME / update_antigravity.LAUNCHERS).is_dir():
+        run.step(
+            "Antigravity CLI", [*PYTHON, SCRIPTS / "update_antigravity.py", "--update-cli"],
+            540, retry=False,
+        )
     installer = SCRIPTS / "install-antigravity.sh"
+    root = update_antigravity.SYSTEM_ROOT
     for kind, directory in (("Hub", "antigravity"), ("IDE", "antigravity-ide")):
-        local = HOME / ".local/opt"
-        user_install = (local / directory).is_dir()
-        root = local if user_install else Path("/opt")
-        if not (root / directory).is_dir() or not installer.is_file():
-            continue
         label = "Antigravity " + kind
+        if not (root / directory).is_dir() or not installer.is_file():
+            if update_antigravity.managed(HOME):
+                run.record(label, "failed", f"missing {root / directory} or {installer.name}")
+            continue
         flags = ["--only-" + kind.lower()]
-        if user_install:
-            flags.append("--user")
-        elif not sudo:
+        if not sudo:
             run.record(label, "skipped", "no sudo")
             continue
         # Use the installer's own URL parser to avoid a second source of truth.
@@ -174,7 +178,12 @@ def desktop(run, sudo):
         ):
             run.record(label, "ok", f"{current} current")
         else:
-            run.step(label, [installer, "-y", *flags], 1600, retry=False)
+            if run.step(label, [installer, "-y", *flags], 1600, retry=False):
+                installed = ag_version(kind, root)
+                if not installed or sp.run(
+                    ["dpkg", "--compare-versions", installed, "ge", found[1]], check=False
+                ).returncode:
+                    run.record(label, "failed", "updated version could not be verified")
     if (HOME / ".scrcpy/.git").is_dir() and shutil.which("scrcpy") == "/usr/local/bin/scrcpy":
         if sudo and renew(run):
             run.step("scrcpy", ["zsh", "-f", SCRIPTS / "update-scrcpy.zsh"], 1200)
@@ -395,6 +404,8 @@ def preview(run):
         row("Shell", "Zim modules and framework if installed")
     if due["health"]:
         row("Health", "CLI versions · Zsh · services · reboot status")
+        if update_antigravity.managed(HOME):
+            row("Antigravity", "Shared CLI · IDE · Hub · chat and MCP paths")
     print("  Only installed tools run. No sudo, updates, cleanup or history writes in dry run.")
     return 0
 
@@ -429,7 +440,8 @@ def perform(run, verbose):
         run.plan["update"]
         and (
             any(shutil.which(t) for t in ("apt", "snap", "scrcpy"))
-            or Path("/opt/antigravity").is_dir()
+            or any((update_antigravity.SYSTEM_ROOT / app).is_dir()
+                   for app in ("antigravity", "antigravity-ide"))
         )
     ) or (run.plan["weekly"] and (shutil.which("apt") or shutil.which("snap"))):
         sudo = renew(run)

@@ -126,7 +126,7 @@ ok "running on $(. /etc/os-release && echo "${PRETTY_NAME}") / $ARCH"
 discover_urls() {
   log "discovering current download URLs from $DOWNLOAD_PAGE"
   local html
-  html="$(curl -fsSL --compressed -A "Mozilla/5.0" --max-time 20 "$DOWNLOAD_PAGE")" || die "failed to fetch download page"
+  html="$(curl --proto '=https' --proto-redir '=https' -fsSL --compressed -A "Mozilla/5.0" --max-time 20 "$DOWNLOAD_PAGE")" || die "failed to fetch download page"
 
   HUB_URL="$(grep -oE 'https://storage\.googleapis\.com/antigravity-public/antigravity-hub/[0-9][^/"[:space:]]*/linux-x64/Antigravity\.tar\.gz' <<<"$html" | sed -n '1p')" || true
   IDE_URL="$(grep -oE 'https://edgedl\.me\.gvt1\.com/edgedl/release2/j0qc3/antigravity/stable/[0-9][^/"[:space:]]*/linux-x64/Antigravity(%20| )IDE\.tar\.gz' <<<"$html" | sed -n '1p')" || true
@@ -192,8 +192,8 @@ download_one() {
   local url="$1" out="$2"
   log "downloading $(basename "$out")"
   local expected
-  expected="$(curl -fsSLI --max-time 20 "$url" | awk 'tolower($1) == "content-length:" { gsub("\r",""); print $2 }' | tail -n1)" || expected=""
-  curl -fL --retry 2 --connect-timeout 10 --max-time 900 --progress-bar -A "Mozilla/5.0" -o "$out" "$url"
+  expected="$(curl --proto '=https' --proto-redir '=https' -fsSLI --max-time 20 "$url" | awk '/^HTTP/ { len="" } tolower($1) == "content-length:" { gsub("\r",""); len=$2 } END { print len }' )" || expected=""
+  curl --proto '=https' --proto-redir '=https' -fL --retry 2 --connect-timeout 10 --max-time 900 --progress-bar -A "Mozilla/5.0" -o "$out" "$url"
   if [[ -n "$expected" ]]; then
     local actual
     actual="$(stat -c%s "$out")"
@@ -272,7 +272,7 @@ fi
 # ---------- remove legacy deb ----------
 if (( USER_INSTALL )); then
   mkdir -p "$APP_ROOT"
-elif dpkg -l antigravity 2>/dev/null | grep -q '^ii'; then
+elif grep -q '^ii' < <(dpkg -l antigravity 2>/dev/null); then
   log "legacy 'antigravity' deb package is installed"
   if confirm "Remove it with 'apt remove --purge antigravity'?"; then
     sudo apt-get remove --purge -y antigravity
@@ -311,13 +311,23 @@ extract_to() {
   fi
   if (( USER_INSTALL )); then
     find "$staging" -type f -perm /6000 -exec chmod ug-s {} +
-  else
-    "${prefix[@]}" chown -R root:root "$staging"
+    chmod 0755 "$staging"
+    local helper
+    helper="$(dirname "$(realpath "${BASH_SOURCE[0]}")")/antigravity_install.py"
+    if ! /usr/bin/python3 -IB "$helper" "$staging" "$dest"; then
+      rm -rf -- "$staging"
+      die "could not publish $dest"
+    fi
+    # On exchange the previous bundle now occupies the staging path.
+    rm -rf -- "$staging"
+    ok "installed $(basename "$tarball") -> $dest"
+    return
   fi
+  "${prefix[@]}" chown -R root:root "$staging"
   "${prefix[@]}" chmod 0755 "$staging"
   "${prefix[@]}" chmod +x "$staging/$executable"
   # chrome-sandbox needs setuid root for the Electron sandbox to work.
-  if (( ! USER_INSTALL )) && "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
+  if "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
     "${prefix[@]}" chmod 4755 "$staging/chrome-sandbox"
   fi
   if [[ -e "$dest" ]]; then
