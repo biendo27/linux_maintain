@@ -16,6 +16,9 @@ func Managed(home string) bool {
 }
 
 func Desktop(r api.Run, sudo bool) {
+	if isDir(filepath.Join(r.Home(), launchers)) {
+		r.Step("Antigravity CLI", []string{r.Binary(), "__antigravity", "update-cli"}, 540, api.Options{NoRetry: true})
+	}
 	installer := filepath.Join(r.Root(), "scripts/install-antigravity.sh")
 	local := filepath.Join(r.Home(), ".local/opt")
 	for _, app := range []struct{ kind, dir string }{{"Hub", "antigravity"}, {"IDE", "antigravity-ide"}} {

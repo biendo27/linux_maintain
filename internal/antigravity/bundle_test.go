@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -17,7 +18,7 @@ import (
 // Exercise the shell's helper protocol with this package's test executable.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "__antigravity" {
-		if err := Helper(os.Args[2:]); err != nil {
+		if err := Helper(context.Background(), os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -96,7 +97,7 @@ func TestExchange(t *testing.T) {
 				t.Fatal(err)
 			}
 		case "valid":
-			must(t, Helper([]string{"publish", stage, dest}))
+			must(t, Helper(t.Context(), []string{"publish", stage, dest}))
 			must(t, validate(dest, "Hub"))
 			dest = stage
 		}
@@ -128,7 +129,7 @@ func TestShellAndIcon(t *testing.T) {
 	hub(t, bundle)
 	asarFile := filepath.Join(bundle, "resources/app.asar")
 	icon := filepath.Join(home, "icon")
-	must(t, Helper([]string{"icon", asarFile, icon}))
+	must(t, Helper(t.Context(), []string{"icon", asarFile, icon}))
 	data, err := os.ReadFile(icon)
 	must(t, err)
 	if string(data) != "icon" {
@@ -147,7 +148,7 @@ func TestShellAndIcon(t *testing.T) {
 	}
 	must(t, validate(filepath.Join(home, ".local/opt/antigravity"), "Hub"))
 	must(t, os.Truncate(asarFile, int64(lenMustRead(t, asarFile)-1)))
-	if err := Helper([]string{"icon", asarFile, icon}); err == nil {
+	if err := Helper(t.Context(), []string{"icon", asarFile, icon}); err == nil {
 		t.Fatal("truncated icon accepted")
 	}
 }
@@ -164,8 +165,9 @@ type desktopRun struct {
 	events []string
 }
 
-func (r *desktopRun) Home() string { return r.home }
-func (r *desktopRun) Root() string { return "../.." }
+func (r *desktopRun) Binary() string { return "/fixture/maintain" }
+func (r *desktopRun) Home() string   { return r.home }
+func (r *desktopRun) Root() string   { return "../.." }
 func (r *desktopRun) Probe(cmd []string, _ int, _ ...string) (string, bool) {
 	if cmd[0] == "dpkg" {
 		return "", exec.CommandContext(r.t.Context(), cmd[0], cmd[1:]...).Run() == nil
@@ -175,7 +177,14 @@ func (r *desktopRun) Probe(cmd []string, _ int, _ ...string) (string, bool) {
 	}
 	return "Hub: 3.0.0\nIDE: 2.0.0", true
 }
-func (r *desktopRun) Step(name string, cmd []string, _ int, opts ...api.Options) bool {
+func (r *desktopRun) Step(name string, cmd []string, seconds int, opts ...api.Options) bool {
+	if name == "Antigravity CLI" {
+		if !slices.Equal(cmd, []string{r.Binary(), "__antigravity", "update-cli"}) || seconds != 540 || !opts[0].NoRetry {
+			r.t.Fatal(cmd, seconds)
+		}
+		r.events = append(r.events, name)
+		return true
+	}
 	if !slices.Equal(cmd[1:], []string{"-y", "--only-hub", "--user"}) || !opts[0].NoRetry {
 		r.t.Fatal(cmd)
 	}
@@ -199,5 +208,14 @@ func TestDesktop(t *testing.T) {
 		if !slices.Equal(r.events, []string{"Antigravity Hub", "Antigravity Hub failed", "Antigravity IDE ok"}) {
 			t.Fatal(r.events)
 		}
+	}
+}
+
+func TestStandaloneDesktop(t *testing.T) {
+	home, _, _ := profile(t)
+	r := &desktopRun{t: t, home: home}
+	Desktop(r, false)
+	if !slices.Equal(r.events, []string{"Antigravity CLI", "Antigravity Hub failed", "Antigravity IDE failed"}) {
+		t.Fatal(r.events)
 	}
 }

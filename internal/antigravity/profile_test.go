@@ -1,7 +1,6 @@
 package antigravity
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,9 +8,11 @@ import (
 )
 
 const releaseScript = `#!/bin/sh
+if [ "$1" = --app_data_dir=antigravity ]; then shift; else [ "$1" = --version ] || exit 9; fi
 case "$1" in
  --version) echo VERSION ;;
  --help) echo '--hub   start hub' ;;
+ --hub) echo "hub VERSION" ;;
  conversations) for file in "$HOME"/.gemini/antigravity/conversations/*.pb; do basename "$file" .pb; done ;;
  mcp) cat "$HOME/.gemini/config/mcp_config.json" ;;
  *) exit 1 ;;
@@ -28,85 +29,17 @@ func installRelease(t *testing.T, path, v string, script string) {
 
 func profile(t *testing.T) (string, string, string) {
 	home := t.TempDir()
-	source := filepath.Join(home, mise, "global/agy")
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	target := filepath.Join(home, active)
-	installRelease(t, source, "1.0.0", releaseScript)
-	must(t, os.MkdirAll(filepath.Dir(target), 0755))
-	must(t, os.Symlink(source, target))
-	put(t, filepath.Join(home, launchers, "agy"), `#!/bin/sh
-exec "$HOME/.gemini/bin/agy" "$@"
+	installRelease(t, target, "1.0.0", releaseScript)
+	launcher := filepath.Join(home, launchers, "agy")
+	put(t, launcher, `#!/bin/sh
+if [ ! -x "$HOME/.gemini/bin/agy" ]; then echo "maintain --update" >&2; exit 1; fi
+if [ "$1" = hub ]; then set -- --hub; fi
+exec "$HOME/.gemini/bin/agy" --app_data_dir=antigravity "$@"
 `)
-	return home, source, target
-}
-func TestActivate(t *testing.T) {
-	home, source, target := profile(t)
-	ctx := t.Context()
-	changed, err := activate(ctx, home)
-	must(t, err)
-	if !changed {
-		t.Fatal("did not activate")
-	}
-	changed, err = activate(ctx, home)
-	must(t, err)
-	if changed {
-		t.Fatal("activated twice")
-	}
-	must(t, os.Remove(source))
-	if v, err := cliVersion(ctx, target, home); err != nil || v != (release{1, 0, 0}) {
-		t.Fatal(v, err)
-	}
-	for _, script := range []string{
-		strings.ReplaceAll(releaseScript, "/antigravity/", "/antigravity-cli/"),
-		strings.ReplaceAll(releaseScript, "mcp)", "disabled-mcp)"),
-		strings.ReplaceAll(releaseScript, "--hub ", "--other "),
-	} {
-		installRelease(t, source, "2.0.0", script)
-		if _, err := activate(ctx, home); err == nil {
-			t.Fatal("incompatible upgrade accepted")
-		}
-		if v, err := cliVersion(ctx, target, home); err != nil || v != (release{1, 0, 0}) {
-			t.Fatal(v, err)
-		}
-	}
-	if isDir(filepath.Join(home, ".gemini/antigravity")) {
-		t.Fatal("launcher probed live home")
-	}
-	installRelease(t, source, "2.0.0", releaseScript)
-	changed, err = activate(ctx, home)
-	must(t, err)
-	if !changed {
-		t.Fatal("upgrade missed")
-	}
-	installRelease(t, target, "2.1.0", releaseScript)
-	changed, err = activate(ctx, home)
-	must(t, err)
-	if changed {
-		t.Fatal("downgraded IDE-managed CLI")
-	}
-	must(t, os.Remove(target))
-	must(t, os.Symlink("unrelated", target))
-	if _, err = activate(ctx, home); err == nil || !strings.Contains(err.Error(), "unrecognized") {
-		t.Fatal(err)
-	}
-	must(t, os.Remove(target))
-	changed, err = activate(ctx, home)
-	must(t, err)
-	if !changed {
-		t.Fatal("missing target not restored")
-	}
-}
-func TestConcurrentIDEUpdate(t *testing.T) {
-	home, source, target := profile(t)
-	script := strings.Replace(releaseScript, "--version)", fmt.Sprintf("--version) rm -f %q; echo newer > %q;", target, target), 1)
-	installRelease(t, source, "2.1.0", script)
-	if _, err := activate(t.Context(), home); err == nil || !strings.Contains(err.Error(), "changed its CLI") {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(target)
-	must(t, err)
-	if string(raw) != "newer\n" {
-		t.Fatal(string(raw))
-	}
+	must(t, os.MkdirAll(filepath.Join(home, ".local/bin"), 0755))
+	return home, launcher, target
 }
 
 func TestSharedProfile(t *testing.T) {
@@ -118,8 +51,10 @@ func TestSharedProfile(t *testing.T) {
 	ide(t, ideDir)
 	app := filepath.Join(hubDir, "antigravity")
 	editor := filepath.Join(ideDir, "bin/antigravity-ide")
-	for name, dest := range map[string]string{"antigravity": app, "agy-hub": app, "antigravity-ide": editor, "agy-ide": editor} {
-		must(t, os.Symlink(dest, filepath.Join(bin, name)))
+	must(t, restoreLinks(home))
+	must(t, checkCommands(home, bin, "shell"))
+	if err := checkCommands(home, filepath.Dir(filepath.Join(home, active)), "desktop service"); err == nil || !strings.Contains(err.Error(), "desktop service PATH") {
+		t.Fatal(err)
 	}
 	for name, cmd := range map[string]string{"antigravity": app + " %U", "antigravity-ide": editor + " %F", "antigravity-url-handler": app + " --open-url %U"} {
 		put(t, filepath.Join(home, ".local/share/applications", name+".desktop"), "Exec="+cmd+"\n")
@@ -140,5 +75,79 @@ func TestSharedProfile(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	if _, err := check(t.Context(), home); err == nil || !strings.Contains(err.Error(), "PATH") {
 		t.Fatal(err)
+	}
+}
+
+func TestLinks(t *testing.T) {
+	home, launcher, _ := profile(t)
+	hubDir := filepath.Join(home, ".local/opt/antigravity")
+	hub(t, hubDir)
+	public := filepath.Join(home, ".local/bin")
+	custom := filepath.Join(public, "antigravity")
+	put(t, custom, "custom")
+	must(t, os.Symlink("unrelated", filepath.Join(public, "agy-ide")))
+	for range 2 {
+		must(t, restoreLinks(home))
+		for name, expected := range map[string]string{"agy": launcher, "agy-hub": filepath.Join(hubDir, "antigravity")} {
+			a, err := os.Stat(filepath.Join(public, name))
+			must(t, err)
+			b, err := os.Stat(expected)
+			must(t, err)
+			if !os.SameFile(a, b) {
+				t.Fatal(name)
+			}
+		}
+		if b, err := os.ReadFile(custom); err != nil || string(b) != "custom" {
+			t.Fatal(err, string(b))
+		}
+		if v, err := os.Readlink(filepath.Join(public, "agy-ide")); err != nil || v != "unrelated" {
+			t.Fatal(err, v)
+		}
+	}
+	must(t, os.Remove(launcher))
+	if restoreLinks(home) == nil {
+		t.Fatal("accepted missing agy")
+	}
+}
+
+func TestCheckConfig(t *testing.T) {
+	home := t.TempDir()
+	folder := filepath.Join(home, ".gemini/config")
+	project := filepath.Join(folder, "projects/untouched.json")
+	put(t, project, "unrelated")
+	must(t, checkConfig(home))
+	for _, name := range []string{"config.json", "mcp_config.json"} {
+		path := filepath.Join(folder, name)
+		for _, bad := range []string{"{", "null", "[]", "\xff", `{"sensitive":}`} {
+			put(t, path, bad)
+			if err := checkConfig(home); err == nil || strings.Contains(err.Error(), "sensitive") {
+				t.Fatal(err)
+			}
+			if b, err := os.ReadFile(path); err != nil || string(b) != bad {
+				t.Fatal(err, string(b))
+			}
+		}
+		put(t, path, "\xef\xbb\xbf"+`{"mcpServers":{}}`)
+		must(t, checkConfig(home))
+	}
+	for _, bad := range []string{"null", "[]", "false"} {
+		put(t, filepath.Join(folder, "mcp_config.json"), `{"mcpServers":`+bad+"}")
+		if checkConfig(home) == nil {
+			t.Fatal(bad)
+		}
+	}
+	if b, err := os.ReadFile(project); err != nil || string(b) != "unrelated" {
+		t.Fatal(err, string(b))
+	}
+}
+
+func TestDesktopPath(t *testing.T) {
+	for _, input := range []string{`'/path with spaces:/bin'`, `"/path with spaces:/bin"`, `/path\ with\ spaces:/bin`} {
+		if path, err := pathWord(input); err != nil || path != "/path with spaces:/bin" {
+			t.Fatal(path, err)
+		}
+	}
+	if _, err := pathWord("'bad"); err == nil {
+		t.Fatal("unclosed quote")
 	}
 }

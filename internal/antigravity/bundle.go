@@ -2,6 +2,7 @@
 package antigravity
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -188,7 +189,13 @@ func publish(stage, dest string) error {
 	return unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, dest, flags)
 }
 
-func Helper(args []string) error {
+func Helper(ctx context.Context, args []string) error {
+	if len(args) == 1 && args[0] == "update-cli" {
+		if err := updateCLI(ctx); err != nil {
+			return fmt.Errorf("Antigravity CLI update stopped · %w", err)
+		}
+		return nil
+	}
 	if len(args) == 3 {
 		switch args[0] {
 		case "publish":
@@ -204,5 +211,5 @@ func Helper(args []string) error {
 			return os.WriteFile(args[2], data, 0644)
 		}
 	}
-	return errors.New("expected publish STAGING DEST or icon ASAR OUTPUT")
+	return errors.New("expected update-cli, publish STAGING DEST or icon ASAR OUTPUT")
 }
