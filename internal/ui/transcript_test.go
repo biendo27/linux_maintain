@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +37,13 @@ func TestReplayWindow(t *testing.T) {
 	}
 	if got := p.move(0, 28, true)[0]; got != "row-000000 · Việt Nam" {
 		t.Fatal(got)
+	}
+	if stats, err := os.ReadFile("/proc/self/status"); err == nil {
+		for line := range strings.SplitSeq(string(stats), "\n") {
+			if strings.HasPrefix(line, "VmRSS:") || strings.HasPrefix(line, "VmHWM:") {
+				t.Log(line)
+			}
+		}
 	}
 	// Closing the spool simulates an unavailable archive. Recent views still
 	// render without reading even one old block.

@@ -275,3 +275,28 @@ func TestCompletedStages(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyboardAfterEmptyRead(t *testing.T) {
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	fd := int(slave.Fd())
+	attr, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := keyboard{fd: fd, old: *attr, active: *attr}
+	k.active.Lflag &^= unix.ICANON
+	k.active.Cc[unix.VMIN] = 0
+	k.active.Cc[unix.VTIME] = 0
+	if err = k.resume(); err != nil {
+		t.Fatal(err)
+	}
+	defer k.restore()
+	if keys, ok := k.read(); !ok || len(keys) != 0 {
+		t.Fatal("an empty read disabled input")
+	}
+}

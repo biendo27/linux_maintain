@@ -51,6 +51,11 @@ func (p *pages) load(index int) []string {
 	rows := make([]string, 0, len(lines))
 	for _, line := range lines {
 		text := printable(tabs(Plain(line)))
+		// No printable rune takes more terminal cells than its UTF-8 bytes.
+		if len(text) <= p.width {
+			rows = append(rows, text)
+			continue
+		}
 		start, col := 0, 0
 		for i, r := range text {
 			n := runewidth.RuneWidth(r)
