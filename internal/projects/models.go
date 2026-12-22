@@ -325,6 +325,10 @@ func (f *refresh) update() error {
 		defer os.Remove(tmp)
 	}
 	if err = f.apply(tmp, path); err != nil {
+		if errors.Is(err, errGroupActive) {
+			keep = true
+			return fmt.Errorf("%w; rollback unsafe, files in %s", err, folder)
+		}
 		if failure := f.backup.restore(f.expected); failure != nil {
 			keep = true
 			return fmt.Errorf("%w; incomplete rollback, files in %s: %v", err, folder, failure)
