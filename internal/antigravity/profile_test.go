@@ -43,6 +43,7 @@ exec "$HOME/.gemini/bin/agy" --app_data_dir=antigravity "$@"
 }
 
 func TestSharedProfile(t *testing.T) {
+	isolateSystemApps(t)
 	home, _, _ := profile(t)
 	bin := filepath.Join(home, launchers)
 	hubDir := filepath.Join(home, ".local/opt/antigravity")
@@ -83,6 +84,7 @@ func TestSharedProfile(t *testing.T) {
 }
 
 func TestSymlinkedPublicBinDoesNotGetDanglingLinks(t *testing.T) {
+	isolateSystemApps(t)
 	home, _, _ := profile(t)
 	public := filepath.Join(home, ".local/bin")
 	must(t, os.Remove(public))
@@ -94,6 +96,7 @@ func TestSymlinkedPublicBinDoesNotGetDanglingLinks(t *testing.T) {
 }
 
 func TestLinks(t *testing.T) {
+	isolateSystemApps(t)
 	home, launcher, _ := profile(t)
 	hubDir := filepath.Join(home, ".local/opt/antigravity")
 	hub(t, hubDir)

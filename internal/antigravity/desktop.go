@@ -13,7 +13,15 @@ import (
 const launchers = ".local/opt/antigravity-bin"
 
 var systemOpt = "/opt"
-var systemApplications = "/usr/share/applications"
+
+func desktopPair(root string) bool {
+	return isDir(filepath.Join(root, "antigravity")) && isDir(filepath.Join(root, "antigravity-ide"))
+}
+
+// SystemInstalled includes standalone IDE installations that also need sudo.
+func SystemInstalled() bool {
+	return isDir(filepath.Join(systemOpt, "antigravity")) || isDir(filepath.Join(systemOpt, "antigravity-ide"))
+}
 
 // Keep the explicit installation choice even while one bundle is missing.
 // A broken personal link must not redirect an update into /opt.
@@ -63,6 +71,11 @@ func desktopRoot(home string) (string, error) {
 	if selected != "" {
 		return selected, nil
 	}
+	// Without explicit links a complete system installation wins over
+	// leftover personal copies. A standalone app still selects its own root.
+	if desktopPair(systemOpt) {
+		return systemOpt, nil
+	}
 	if isDir(filepath.Join(local, "antigravity")) || isDir(filepath.Join(local, "antigravity-ide")) {
 		return local, nil
 	}
@@ -70,7 +83,7 @@ func desktopRoot(home string) (string, error) {
 }
 
 func Managed(home string) bool {
-	return isDir(filepath.Join(home, launchers)) || isDir(filepath.Join(home, ".local/opt/antigravity")) && isDir(filepath.Join(home, ".local/opt/antigravity-ide"))
+	return isDir(filepath.Join(home, launchers)) || desktopPair(systemOpt) || desktopPair(filepath.Join(home, ".local/opt"))
 }
 
 func Desktop(r api.Run, sudo bool) {

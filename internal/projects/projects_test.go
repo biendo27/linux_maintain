@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/biendo27/linux_maintain/internal/api"
+	"golang.org/x/sys/unix"
 )
 
 func TestConfig(t *testing.T) {
@@ -190,6 +191,24 @@ func TestUpdate(t *testing.T) {
 			}
 		} else if r.status["AgentKit snapshot retention"] != "skipped" {
 			t.Fatal(r.steps, r.status)
+		}
+	}
+}
+
+func TestProcessGone(t *testing.T) {
+	for _, tc := range []struct {
+		op   string
+		err  error
+		gone bool
+	}{
+		{"open", unix.ENOENT, true},
+		{"read", unix.ESRCH, true},
+		{"read", unix.EIO, false},
+		{"open", unix.EACCES, false},
+	} {
+		err := &os.PathError{Op: tc.op, Path: "/proc/123/stat", Err: tc.err}
+		if processGone(err) != tc.gone {
+			t.Errorf("wrong process state for %v", err)
 		}
 	}
 }

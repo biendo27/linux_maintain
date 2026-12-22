@@ -17,6 +17,12 @@ import (
 
 var errGroupActive = errors.New("cannot confirm AgentKit process group stopped")
 
+// A process can disappear before /proc/<pid>/stat opens (ENOENT) or
+// after it opens but before the read finishes (ESRCH).
+func processGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH)
+}
+
 // A killed grandchild may remain a zombie until its new parent reaps it.
 // Only live group members can still modify the project.
 func groupActive(group int) (bool, error) {
@@ -30,14 +36,14 @@ func groupActive(group int) (bool, error) {
 			continue
 		}
 		pgid, err := unix.Getpgid(pid)
-		if err != nil && !errors.Is(err, unix.ESRCH) {
+		if err != nil && !processGone(err) {
 			return false, err
 		}
 		if err != nil || pgid != group {
 			continue
 		}
 		data, err := os.ReadFile("/proc/" + entry.Name() + "/stat")
-		if os.IsNotExist(err) {
+		if processGone(err) {
 			continue
 		}
 		if err != nil {

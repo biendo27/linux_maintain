@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -60,8 +59,7 @@ func tools(names ...string) string {
 }
 
 func (p plan) privileged() bool {
-	info, err := os.Stat("/opt/antigravity")
-	return (p.weekly || p.update) && (installed("apt") || installed("snap")) || p.update && (installed("scrcpy") || err == nil && info.IsDir())
+	return (p.weekly || p.update) && (installed("apt") || installed("snap")) || p.update && (installed("scrcpy") || antigravity.SystemInstalled())
 }
 func (p plan) preview(r api.Run) {
 	fmt.Printf("Maintain · dry run · %s · no changes\n", r.Mode())
