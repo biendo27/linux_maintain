@@ -1,0 +1,7 @@
+# Autoloaded from Zsh. Keep the public command and all configuration in one place.
+emulate -L zsh
+local zsh_dir="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
+local -x ZIM_HOME="${ZIM_HOME:-${ZDOTDIR:-$HOME}/.zim}"
+local -x ZIM_CONFIG_FILE="${ZIM_CONFIG_FILE:-${ZDOTDIR:-$HOME}/.zimrc}"
+local -x OSSETUP_REPO_ROOT="${OSSETUP_REPO_ROOT:-$HOME/Data/Projects/Program/Scripts/OSSetup}"
+/usr/bin/python3 -IBu "$zsh_dir/scripts/update-all.py" "$@"

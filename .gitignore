@@ -1,0 +1,21 @@
+# Share the Zsh directory with unrelated, machine-local shell customizations.
+/*
+!/.gitignore
+!/functions/
+/functions/*
+!/functions/update/
+/functions/update/*
+!/functions/update/maintain
+!/functions/update/update-all
+!/scripts/
+/scripts/*
+!/scripts/update-*.py
+!/scripts/update_*.py
+!/scripts/update-scrcpy.zsh
+!/scripts/install-antigravity.sh
+!/scripts/tests/
+/scripts/tests/*
+!/scripts/tests/test_maintain_*.py
+!/scripts/tests/test_update_*.py
+!/scripts/tests/test_snap_retention.py
+!/scripts/tests/test_antigravity_updates.py

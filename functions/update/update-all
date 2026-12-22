@@ -1,0 +1,4 @@
+# Compatibility entry point for existing shells and scripts.
+emulate -L zsh
+autoload -Uz maintain
+maintain "$@"
