@@ -11,6 +11,25 @@ import (
 
 const launchers = ".local/opt/antigravity-bin"
 
+// A personal CLI launcher can point at a system-wide IDE and Hub.
+// Prefer explicit system links, including when old user bundles still exist.
+var systemOpt = "/opt"
+var systemApplications = "/usr/share/applications"
+
+func desktopRoot(home string) string {
+	local := filepath.Join(home, ".local/opt")
+	for _, alias := range []string{"agy-ide", "agy-hub"} {
+		dest, err := os.Readlink(filepath.Join(home, launchers, alias))
+		if err == nil && (dest == filepath.Join(systemOpt, "antigravity/antigravity") || dest == filepath.Join(systemOpt, "antigravity-ide/bin/antigravity-ide")) {
+			return systemOpt
+		}
+	}
+	if isDir(filepath.Join(local, "antigravity")) || isDir(filepath.Join(local, "antigravity-ide")) {
+		return local
+	}
+	return systemOpt
+}
+
 func Managed(home string) bool {
 	return isDir(filepath.Join(home, launchers)) || isDir(filepath.Join(home, ".local/opt/antigravity")) && isDir(filepath.Join(home, ".local/opt/antigravity-ide"))
 }
@@ -20,19 +39,19 @@ func Desktop(r api.Run, sudo bool) {
 		r.Step("Antigravity CLI", []string{r.Binary(), "__antigravity", "update-cli"}, 540, api.Options{NoRetry: true})
 	}
 	installer := filepath.Join(r.Root(), "scripts/install-antigravity.sh")
-	local := filepath.Join(r.Home(), ".local/opt")
+	root := desktopRoot(r.Home())
 	for _, app := range []struct{ kind, dir string }{{"Hub", "antigravity"}, {"IDE", "antigravity-ide"}} {
 		label := "Antigravity " + app.kind
-		dir := filepath.Join(local, app.dir)
-		user := isDir(dir)
-		if !user {
+		dir := filepath.Join(root, app.dir)
+		user := root != systemOpt
+		if !isDir(dir) {
 			if Managed(r.Home()) {
-				r.Record(label, "failed", "local application missing, /opt left alone")
-				continue
+				r.Record(label, "failed", "missing application at "+dir)
 			}
-			dir = filepath.Join("/opt", app.dir)
+			continue
 		}
-		if st, err := os.Stat(installer); err != nil || !st.Mode().IsRegular() || !isDir(dir) {
+		if st, err := os.Stat(installer); err != nil || !st.Mode().IsRegular() {
+			r.Record(label, "failed", "missing Antigravity installer")
 			continue
 		}
 		flags := []string{"--only-" + strings.ToLower(app.kind)}

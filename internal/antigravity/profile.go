@@ -141,7 +141,7 @@ func checkHistory(home string) error {
 }
 
 func check(ctx context.Context, home string) (string, error) {
-	opt := filepath.Join(home, ".local/opt")
+	opt := desktopRoot(home)
 	if err := validate(filepath.Join(opt, "antigravity"), "Hub"); err != nil {
 		return "", err
 	}
@@ -166,7 +166,11 @@ func check(ctx context.Context, home string) (string, error) {
 		return "", err
 	}
 	for _, cmd := range [][2]string{{"antigravity", hub + " %U"}, {"antigravity-ide", ide + " %F"}, {"antigravity-url-handler", hub + " --open-url %U"}} {
-		data, err := os.ReadFile(filepath.Join(home, ".local/share/applications", cmd[0]+".desktop"))
+		entry := filepath.Join(home, ".local/share/applications", cmd[0]+".desktop")
+		if _, err := os.Lstat(entry); os.IsNotExist(err) && opt == systemOpt {
+			entry = filepath.Join(systemApplications, cmd[0]+".desktop")
+		}
+		data, err := os.ReadFile(entry)
 		if err != nil {
 			return "", err
 		}

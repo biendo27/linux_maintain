@@ -107,8 +107,9 @@ func managerPath(ctx context.Context) (string, bool, error) {
 }
 
 func checkCommands(home, path, label string) error {
-	hub := filepath.Join(home, ".local/opt/antigravity/antigravity")
-	ide := filepath.Join(home, ".local/opt/antigravity-ide/bin/antigravity-ide")
+	opt := desktopRoot(home)
+	hub := filepath.Join(opt, "antigravity/antigravity")
+	ide := filepath.Join(opt, "antigravity-ide/bin/antigravity-ide")
 	for _, cmd := range [][2]string{{"agy", filepath.Join(home, launchers, "agy")}, {"agy-ide", ide}, {"agy-hub", hub}, {"antigravity", hub}, {"antigravity-ide", ide}} {
 		var actual os.FileInfo
 		for _, dir := range filepath.SplitList(path) {
@@ -139,9 +140,13 @@ func restoreLinks(home string) error {
 	if st, err := os.Stat(filepath.Join(root, "agy")); err != nil || !st.Mode().IsRegular() {
 		return errors.New("shared CLI launcher missing")
 	}
+	destRoot := ".."
+	if desktopRoot(home) == systemOpt {
+		destRoot = systemOpt
+	}
 	links := [][2]string{
-		{filepath.Join(root, "agy-ide"), "../antigravity-ide/bin/antigravity-ide"},
-		{filepath.Join(root, "agy-hub"), "../antigravity/antigravity"},
+		{filepath.Join(root, "agy-ide"), filepath.Join(destRoot, "antigravity-ide/bin/antigravity-ide")},
+		{filepath.Join(root, "agy-hub"), filepath.Join(destRoot, "antigravity/antigravity")},
 		{filepath.Join(root, "antigravity-ide"), "agy-ide"},
 		{filepath.Join(root, "antigravity"), "agy-hub"},
 	}
@@ -155,8 +160,12 @@ func restoreLinks(home string) error {
 		} else if !os.IsNotExist(err) {
 			return err
 		}
-		// Check the exact relative target that the symlink will resolve to.
-		if st, err := os.Stat(filepath.Dir(link) + "/" + dest); err == nil && st.Mode().IsRegular() {
+		// Preserve kernel resolution of .. when a parent directory is a symlink.
+		candidate := dest
+		if !filepath.IsAbs(dest) {
+			candidate = filepath.Dir(link) + "/" + dest
+		}
+		if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
 			if err := os.Symlink(dest, link); err != nil {
 				return err
 			}
