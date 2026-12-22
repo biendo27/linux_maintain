@@ -63,7 +63,9 @@ func (k *keyboard) read() (keys []string, ok bool) {
 		return nil, err == unix.EINTR || err == unix.EAGAIN
 	}
 	if n == 0 {
-		return nil, false
+		// A prompt may consume the byte between poll and a resumed cbreak read.
+		// VMIN=0 permits an empty read. The caller checks POLLHUP separately.
+		return nil, true
 	}
 	data := k.pending + string(buf[:n])
 	k.pending = ""

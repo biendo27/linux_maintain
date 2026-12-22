@@ -261,7 +261,7 @@ func (d *Display) tick() {
 		if !d.closed && !d.paused {
 			if poll[0].Revents != 0 && d.keys != nil {
 				keys, ok := d.keys.read()
-				watch = ok
+				watch = ok && poll[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) == 0
 				for _, key := range keys {
 					d.navigate(key)
 				}
