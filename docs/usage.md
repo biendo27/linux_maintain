@@ -14,6 +14,8 @@ The default install writes `~/.local/bin/maintain` and a relative `update-all` s
 
 The binary embeds the scrcpy and Antigravity shell integrations and Zsh entry points. The external tools they call must be installed separately. The standalone `scripts/install-antigravity.sh` uses the checkout build at `bin/maintain` or an absolute path supplied through `MAINTAIN_BIN`.
 
+For an existing shared Antigravity installation with `~/.local/opt/antigravity-bin`, the updater checks the standalone Linux x86-64 CLI before Hub and IDE. It uses Google's release manifest, verifies SHA-512 and tests the staged CLI before replacing `~/.gemini/bin/agy`. It restores missing launcher links and leaves existing links alone. The health check verifies the shared profile, chat history location, MCP configuration and launcher paths without updating the CLI.
+
 ## Upgrade an existing Zsh setup
 
 For a checkout inside `~/.config/zsh`, build with `make build`. The two autoload functions prefer that checkout's `bin/maintain`, then `~/.local/bin/maintain`. When installing from a separate checkout, save the existing functions outside the autoload directory and copy the two files in `functions/update/` to your corresponding Zsh function directory. Open a fresh shell. Leave the original Python scripts in place until you have verified the switch.

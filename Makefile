@@ -13,7 +13,9 @@ test:
 
 install: build
 	install -d "$(BINDIR)"
-	@test ! -e "$(BINDIR)/update-all" || test "$$(readlink "$(BINDIR)/update-all")" = maintain || { echo 'Refusing to replace an unrelated update-all' >&2; exit 1; }
+	@if test -e "$(BINDIR)/update-all" || test -L "$(BINDIR)/update-all"; then \
+		test "$$(readlink "$(BINDIR)/update-all")" = maintain || { echo 'Refusing to replace an unrelated update-all' >&2; exit 1; }; \
+	fi
 	@set -eu; tmp=$$(mktemp "$(BINDIR)/.maintain.XXXXXXXX"); \
 	trap 'unlink "$$tmp" 2>/dev/null || true' EXIT; \
 	install -m 0755 bin/maintain "$$tmp"; \
