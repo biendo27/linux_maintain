@@ -1,8 +1,9 @@
 package ui
 
 import (
-	"github.com/mattn/go-runewidth"
 	"strings"
+
+	"github.com/mattn/go-runewidth"
 )
 
 type pages struct {

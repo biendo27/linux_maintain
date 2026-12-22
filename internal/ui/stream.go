@@ -1,12 +1,13 @@
 package ui
 
 import (
-	"golang.org/x/term"
 	"io"
 	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/term"
 )
 
 var (
