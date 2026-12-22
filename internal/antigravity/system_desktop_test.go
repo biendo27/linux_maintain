@@ -54,3 +54,49 @@ func TestSystemDesktopWithPersonalCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDanglingLocalLaunchersDoNotSelectSystem(t *testing.T) {
+	isolateSystemApps(t)
+	home, _, _ := profile(t)
+	bin := filepath.Join(home, launchers)
+	hub(t, filepath.Join(systemOpt, "antigravity"))
+	ide(t, filepath.Join(systemOpt, "antigravity-ide"))
+	must(t, os.Symlink("../antigravity/antigravity", filepath.Join(bin, "agy-hub")))
+	must(t, restoreLinks(home))
+	if _, err := os.Lstat(filepath.Join(bin, "agy-ide")); !os.IsNotExist(err) {
+		t.Fatal("unexpected system IDE link on a local profile")
+	}
+	r := &desktopRun{home: home, t: t}
+	Desktop(r, true)
+	if !slices.Equal(r.events, []string{"Antigravity CLI", "Antigravity Hub failed", "Antigravity IDE failed"}) {
+		t.Fatal(r.events)
+	}
+	must(t, os.Symlink(filepath.Join(systemOpt, "antigravity-ide/bin/antigravity-ide"), filepath.Join(bin, "agy-ide")))
+	if err := restoreLinks(home); err == nil {
+		t.Fatal("inconsistent launchers should not be repaired automatically")
+	}
+	r.events = nil
+	Desktop(r, true)
+	if !slices.Equal(r.events, []string{"Antigravity Hub failed", "Antigravity IDE failed"}) {
+		t.Fatal("unexpected action for conflicting launchers", r.events)
+	}
+}
+
+func TestStandaloneMixedInstallations(t *testing.T) {
+	for _, localHub := range []bool{true, false} {
+		isolateSystemApps(t)
+		home := t.TempDir()
+		local := filepath.Join(home, ".local/opt")
+		hubRoot, ideRoot := local, systemOpt
+		if !localHub {
+			hubRoot, ideRoot = ideRoot, hubRoot
+		}
+		hub(t, filepath.Join(hubRoot, "antigravity"))
+		ide(t, filepath.Join(ideRoot, "antigravity-ide"))
+		r := &desktopRun{home: home, t: t, mixed: true, system: !localHub}
+		Desktop(r, true)
+		if !slices.Equal(r.events, []string{"Antigravity Hub", "Antigravity Hub failed", "Antigravity IDE ok"}) {
+			t.Fatal(r.events)
+		}
+	}
+}

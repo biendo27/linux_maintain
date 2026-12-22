@@ -164,6 +164,7 @@ type desktopRun struct {
 	t      *testing.T
 	events []string
 	system bool
+	mixed  bool
 }
 
 func (r *desktopRun) Binary() string { return "/fixture/maintain" }
@@ -173,7 +174,11 @@ func (r *desktopRun) Probe(cmd []string, _ int, _ ...string) (string, bool) {
 	if cmd[0] == "dpkg" {
 		return "", exec.CommandContext(r.t.Context(), cmd[0], cmd[1:]...).Run() == nil
 	}
-	if slices.Contains(cmd, "--user") == r.system || !slices.Contains(cmd, "--check") {
+	system := r.system
+	if r.mixed && slices.Contains(cmd, "--only-ide") {
+		system = !system
+	}
+	if slices.Contains(cmd, "--user") == system || !slices.Contains(cmd, "--check") {
 		r.t.Fatal(cmd)
 	}
 	return "Hub: 3.0.0\nIDE: 2.0.0", true

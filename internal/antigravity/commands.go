@@ -106,8 +106,7 @@ func managerPath(ctx context.Context) (string, bool, error) {
 	return "", true, nil
 }
 
-func checkCommands(home, path, label string) error {
-	opt := desktopRoot(home)
+func checkCommands(home, opt, path, label string) error {
 	hub := filepath.Join(opt, "antigravity/antigravity")
 	ide := filepath.Join(opt, "antigravity-ide/bin/antigravity-ide")
 	for _, cmd := range [][2]string{{"agy", filepath.Join(home, launchers, "agy")}, {"agy-ide", ide}, {"agy-hub", hub}, {"antigravity", hub}, {"antigravity-ide", ide}} {
@@ -141,7 +140,11 @@ func restoreLinks(home string) error {
 		return errors.New("shared CLI launcher missing")
 	}
 	destRoot := ".."
-	if desktopRoot(home) == systemOpt {
+	opt, err := desktopRoot(home)
+	if err != nil {
+		return err
+	}
+	if opt == systemOpt {
 		destRoot = systemOpt
 	}
 	links := [][2]string{
