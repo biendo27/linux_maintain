@@ -1,0 +1,103 @@
+package ui
+
+import (
+	"github.com/mattn/go-runewidth"
+	"strings"
+)
+
+type pages struct {
+	log                     *transcript
+	width, last, index, top int
+	rows, tail              []string
+}
+
+func newPages(log *transcript, width int) *pages {
+	last := len(log.offsets) - 1
+	tail := append([]string(nil), log.recent...)
+	if s := clean(log.pending.String()); s != "" {
+		tail = append(tail, s)
+	}
+	p := &pages{log: log, width: width, index: last, last: last, tail: tail}
+	p.rows = p.load(last)
+	p.top = len(p.rows)
+	return p
+}
+
+func tabs(text string) string {
+	if !strings.ContainsRune(text, '\t') {
+		return text
+	}
+	var b strings.Builder
+	col := 0
+	for _, r := range text {
+		if r == '\t' {
+			pad := 4 - col%4
+			b.WriteString("    "[:pad])
+			col += pad
+		} else {
+			b.WriteRune(r)
+			col++
+		}
+	}
+	return b.String()
+}
+
+func (p *pages) load(index int) []string {
+	lines := p.tail
+	if index != p.last {
+		lines = strings.Split(strings.TrimSuffix(p.log.block(index), "\n"), "\n")
+	}
+	rows := make([]string, 0, len(lines))
+	for _, line := range lines {
+		text := printable(tabs(Plain(line)))
+		start, col := 0, 0
+		for i, r := range text {
+			n := runewidth.RuneWidth(r)
+			if col+n > p.width && i > start {
+				rows = append(rows, text[start:i])
+				start, col = i, 0
+			}
+			col += n
+		}
+		rows = append(rows, text[start:])
+	}
+	return rows
+}
+
+// A nil result means forward scrolling reached the live view.
+func (p *pages) move(delta, page int, home bool) []string {
+	if home {
+		p.index, p.top = 0, 0
+		p.rows = p.load(0)
+	} else {
+		p.top += delta
+		for p.top < 0 && p.index > 0 {
+			p.index--
+			p.rows = p.load(p.index)
+			p.top += len(p.rows)
+		}
+		p.top = max(0, p.top)
+		for p.top >= len(p.rows) && p.index < p.last {
+			p.top -= len(p.rows)
+			p.index++
+			p.rows = p.load(p.index)
+		}
+	}
+	if p.top > len(p.rows) {
+		return nil
+	}
+	visible := make([]string, 0, page)
+	index, rows := p.index, p.rows[p.top:]
+	for {
+		need := page - len(visible)
+		if delta > 0 && index == p.last && len(rows) <= need {
+			return nil
+		}
+		visible = append(visible, rows[:min(need, len(rows))]...)
+		if len(visible) == page || index == p.last {
+			return visible
+		}
+		index++
+		rows = p.load(index)
+	}
+}
