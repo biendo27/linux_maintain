@@ -212,6 +212,9 @@ func browse(state *os.File, runs []run, current int, out io.Writer) int {
 			continue
 		}
 		keys, ok := k.read()
+		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+			return 0
+		}
 		if !ok {
 			return 0
 		}
