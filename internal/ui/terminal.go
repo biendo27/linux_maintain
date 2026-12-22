@@ -1,10 +1,11 @@
 package ui
 
 import (
-	"golang.org/x/sys/unix"
-	"golang.org/x/term"
 	"os"
 	"strings"
+
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 )
 
 const (
