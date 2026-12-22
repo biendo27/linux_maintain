@@ -53,10 +53,16 @@ func groupActive(group int) (bool, error) {
 }
 
 func stopGroup(group int) error {
-	deadline := time.Now().Add(2 * time.Second)
+	forceAt := time.Now().Add(time.Second)
+	deadline := forceAt.Add(time.Second)
+	if err := unix.Kill(-group, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {
+		return fmt.Errorf("%w: %v", errGroupActive, err)
+	}
 	for {
-		if err := unix.Kill(-group, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-			return fmt.Errorf("%w: %v", errGroupActive, err)
+		if time.Now().After(forceAt) {
+			if err := unix.Kill(-group, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
+				return fmt.Errorf("%w: %v", errGroupActive, err)
+			}
 		}
 		active, err := groupActive(group)
 		if err != nil {
