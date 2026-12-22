@@ -176,10 +176,10 @@ func compareServices(r api.Run, label string, earlier, after map[string]bool) {
 	r.Record(label, status, strings.Join(parts, " · "), api.Fields{"new_failures": len(fresh), "previous_failures": len(old)})
 }
 
-func Health(r api.Run, before *Snapshot, agReport func(api.Run, bool)) {
+func Health(r api.Run, before *Snapshot, agReport func(api.Run)) {
 	r.Heading("Health checks")
 	cliHealth(r, before)
-	agReport(r, false)
+	agReport(r)
 	status := "failed"
 	if validShell(r) {
 		status = "ok"

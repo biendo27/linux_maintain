@@ -54,7 +54,7 @@ func run(ctx context.Context, args []string) int {
 		case "__extra-app":
 			err = system.ExtraApp(ctx, args[1:])
 		case "__antigravity":
-			err = antigravity.Helper(args[1:])
+			err = antigravity.Helper(ctx, args[1:])
 		default:
 			return command(ctx, binary, args)
 		}
@@ -157,9 +157,9 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 	if p.health && r.Context().Err() == nil {
 		before = system.Baseline(r)
 	}
-	report := func(r api.Run, update bool) {
+	report := func(r api.Run) {
 		if managed && r.Context().Err() == nil {
-			antigravity.Report(r, update)
+			antigravity.Report(r)
 		}
 	}
 	for _, name := range stages {
@@ -180,7 +180,7 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 		case "Applications":
 			system.Desktop(r, sudo, antigravity.Desktop)
 		case "Developer tools":
-			system.Runtimes(r, before, report)
+			system.Runtimes(r, before)
 		case "Projects":
 			projects.Update(r)
 		case "Shell":

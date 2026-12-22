@@ -118,18 +118,14 @@ func TestRuntimeAndShell(t *testing.T) {
 	executable(t, r.home, ".zim/zimfw.zsh", "exit 13")
 	r.probe = func(cmd, env []string) (string, bool) { return "9Router v1.2.3", true }
 	before := &Snapshot{router: "active", versions: map[string]string{"9Router": "1.2.2"}}
-	Runtimes(r, before, func(_ api.Run, update bool) {
-		if !update {
-			t.Error("expected profile update")
-		}
-	})
+	Runtimes(r, before)
 	if !slices.Equal(r.names, []string{"mise tools", "mise cache", "9Router conditional restart", "Global packages · npm", "Global packages · pipx"}) || r.cmds["mise tools"] != "mise upgrade --global --yes --prune" || !r.opts["9Router conditional restart"].NoRetry {
 		t.Fatal(r.names, r.cmds)
 	}
 	r.mode = "update"
 	before.versions["9Router"] = "1.2.3"
 	r.names = nil
-	Runtimes(r, before, func(api.Run, bool) {})
+	Runtimes(r, before)
 	if r.cmds["mise tools"] != "mise upgrade --global --yes" || len(r.names) != 3 || r.records["9Router version"] != "ok" {
 		t.Fatal(r.names, r.records)
 	}
@@ -179,11 +175,11 @@ func TestHealthChangesAndServiceHistory(t *testing.T) {
 	}
 	before := Baseline(r)
 	after = true
-	Health(r, before, func(_ api.Run, update bool) {
-		if update {
-			t.Fatal("unexpected profile write")
-		}
-	})
+	called := false
+	Health(r, before, func(api.Run) { called = true })
+	if !called {
+		t.Fatal("missing profile health check")
+	}
 	if r.records["CLI health"] != "failed" || r.details["CLI health"] != "Codex catalog" || r.records["Zsh syntax and autoload"] != "ok" {
 		t.Fatal(r.records, r.details)
 	}

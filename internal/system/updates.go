@@ -113,18 +113,15 @@ func Desktop(r api.Run, sudo bool, antigravity func(api.Run, bool)) {
 	}
 }
 
-func Runtimes(r api.Run, before *Snapshot, agReport func(api.Run, bool)) {
+func Runtimes(r api.Run, before *Snapshot) {
 	r.Heading("Runtimes and global tools")
 	if available("mise") {
 		cmd := []string{"mise", "upgrade", "--global", "--yes"}
 		if r.Mode() != "update" {
 			cmd = append(cmd, "--prune")
 		}
-		if r.Step("mise tools", cmd, 2400) {
-			agReport(r, true)
-			if r.Mode() != "update" {
-				r.Step("mise cache", []string{"mise", "cache", "prune"}, 180, api.Options{NoRetry: true})
-			}
+		if r.Step("mise tools", cmd, 2400) && r.Mode() != "update" {
+			r.Step("mise cache", []string{"mise", "cache", "prune"}, 180, api.Options{NoRetry: true})
 		}
 		if before.router == "active" {
 			old, current := before.versions["9Router"], version(r, "9Router", []string{"9router", "--version"})
