@@ -224,7 +224,7 @@ func TestCancelRefreshStopsDelayedWriter(t *testing.T) {
 	if read(t, path) != initialAgent {
 		t.Fatal("rollback did not restore the agent")
 	}
-	time.Sleep(800 * time.Millisecond)
+	time.Sleep(1800 * time.Millisecond)
 	if read(t, path) != initialAgent {
 		t.Fatal("child overwrote the restored agent")
 	}

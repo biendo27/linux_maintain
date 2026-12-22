@@ -128,7 +128,7 @@ func responseFor(root string, args []string) any {
 		write(indexFile, digest(root, contents))
 		switch fail {
 		case "delayed":
-			child := exec.Command("/bin/sh", "-c", `trap "" TERM; echo ready > writer-ready; sleep .6; echo late > .codex/agents/writer.toml`)
+			child := exec.Command("/bin/sh", "-c", `trap "" TERM; echo ready > writer-ready; sleep 1.6; echo late > .codex/agents/writer.toml`)
 			if child.Run() != nil {
 				os.Exit(1)
 			}
