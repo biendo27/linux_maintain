@@ -270,7 +270,10 @@ func (f *refresh) apply(tmp, path string) error {
 	if err = f.backup.verifySettings(); err != nil {
 		return err
 	}
-	return f.verifyAgents()
+	if err = f.verifyAgents(); err != nil {
+		return err
+	}
+	return f.backup.verifyOutputs()
 }
 
 func (f *refresh) update() error {

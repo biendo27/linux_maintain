@@ -30,6 +30,9 @@ func groupActive(group int) (bool, error) {
 			continue
 		}
 		pgid, err := unix.Getpgid(pid)
+		if err != nil && !errors.Is(err, unix.ESRCH) {
+			return false, err
+		}
 		if err != nil || pgid != group {
 			continue
 		}
@@ -58,11 +61,18 @@ func stopGroup(group int) error {
 	if err := unix.Kill(-group, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {
 		return fmt.Errorf("%w: %v", errGroupActive, err)
 	}
+	// A process can fork and exit while /proc is being enumerated. A quiet
+	// scan only ends the grace period. Always signal the entire pinned group
+	// with SIGKILL before relying on a fresh scan to allow rollback.
+	for time.Now().Before(forceAt) {
+		if active, err := groupActive(group); err != nil || !active {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	for {
-		if time.Now().After(forceAt) {
-			if err := unix.Kill(-group, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-				return fmt.Errorf("%w: %v", errGroupActive, err)
-			}
+		if err := unix.Kill(-group, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
+			return fmt.Errorf("%w: %v", errGroupActive, err)
 		}
 		active, err := groupActive(group)
 		if err != nil {

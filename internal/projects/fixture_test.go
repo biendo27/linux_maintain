@@ -142,6 +142,8 @@ func responseFor(root string, args []string) any {
 			write(".codex/hooks.json", "{}")
 		case "native":
 			write(agentFile, contents+"extra")
+		case "unindexed":
+			write(".codex/agents/new.toml", "unindexed")
 		}
 		return map[string]string{}
 	}

@@ -279,6 +279,11 @@ func (s *snapshot) restore(expected []byte) error {
 			failures = append(failures, err)
 		}
 	}
+	return errors.Join(append(failures, s.verifyOutputs())...)
+}
+
+func (s *snapshot) verifyOutputs() error {
+	var failures []error
 	current, err := outputPaths(s.root)
 	if err != nil {
 		failures = append(failures, err)

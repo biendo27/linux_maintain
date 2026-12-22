@@ -26,3 +26,22 @@ func TestRollbackReportsNewOutputsWithoutDeletingThem(t *testing.T) {
 		t.Fatal("unsafe restore")
 	}
 }
+
+func TestSuccessfulRefreshWithUnindexedOutputRetainsBackup(t *testing.T) {
+	_, root := fixture(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("FAIL", "unindexed")
+	if err := Models(t.Context(), []string{root}); err == nil {
+		t.Fatal("refresh accepted an unindexed file")
+	}
+	agent := filepath.Join(root, agentFile)
+	if read(t, agent) != initialAgent || read(t, filepath.Join(root, ".codex/agents/new.toml")) != "unindexed" {
+		t.Fatal("failed to restore the known agent or preserve the unindexed file")
+	}
+	backups, err := filepath.Glob(filepath.Join(tmp, "update-all-codex-*", agent))
+	must(t, err)
+	if len(backups) != 1 || read(t, backups[0]) != initialAgent {
+		t.Fatalf("original snapshot missing: %v", backups)
+	}
+}
