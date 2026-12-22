@@ -2,12 +2,14 @@ package system
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func executable(t *testing.T, dir, name, script string) {
@@ -140,5 +142,32 @@ func TestDiscordOnlyReportsTrustedRedirect(t *testing.T) {
 	executable(t, a.bin, "curl", "echo https://example.org/Discord.deb")
 	if err := a.update(true); err == nil {
 		t.Fatal("accepted unrelated redirect")
+	}
+}
+
+func TestInstallCancellationAllowsSudoToStop(t *testing.T) {
+	var out bytes.Buffer
+	a := orca(t, &out)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	a.ctx = ctx
+	executable(t, a.bin, "sudo", `
+trap 'echo stopped > "$FIXTURE/stopped"; exit 143' TERM
+echo ready > "$FIXTURE/ready"
+while :; do sleep 0.05; done`)
+	done := make(chan error, 1)
+	go func() { done <- a.update(false) }()
+	for !file(filepath.Join(a.work, "ready")) {
+		select {
+		case err := <-done:
+			t.Fatalf("premature return %v", err)
+		case <-ctx.Done():
+			t.Fatal("sudo fixture did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; err == nil || !file(filepath.Join(a.work, "stopped")) {
+		t.Fatalf("missing graceful stop, error %v", err)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
+	"time"
 )
 
 var shaDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -115,6 +117,10 @@ func (a app) install(path string, local installed, latest string) error {
 	}
 	cmd := a.command(append([]string{"sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive"}, apt...)...)
 	cmd.Stdout, cmd.Stderr = a.out, os.Stderr
+	// Give sudo time to relay termination to the package manager before
+	// the outer process group reaches its escalation deadline.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 40 * time.Second
 	if err := cmd.Run(); err != nil {
 		return toolError("sudo", err)
 	}
