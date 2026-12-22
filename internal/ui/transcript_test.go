@@ -85,7 +85,7 @@ func TestPageWrappingAndFrames(t *testing.T) {
 	log.write(strings.Repeat("head\n", 127) + "\x1b[35m001122334455\x1b[0m\n\n" + strings.Repeat("tail\n", 200))
 	p := newPages(log, 4)
 	p.move(0, 6, true)
-	if got := p.move(126, 6, false); !slices.Equal(got, []string{"head", "0011", "2233", "4455", "", "tail"}) {
+	if got := p.move(126, 6, false); !slices.Equal(got, []string{"head", "\x1b[35m0011\x1b[0m", "\x1b[35m2233\x1b[0m", "\x1b[35m4455\x1b[0m", "", "tail"}) {
 		t.Fatal(got)
 	}
 	log.write("│ old 1\n│ old 2\n\r\x1b[")

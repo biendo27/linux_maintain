@@ -22,13 +22,15 @@ type transcript struct {
 	mem     bytes.Buffer
 	file    *os.File
 	offsets []int64
+	styles  []string // SGR state at each block offset, including the editable tail
+	styled  bool
 	recent  []string
 	pending strings.Builder
 	runes   int
 	err     error
 }
 
-func newTranscript() *transcript { return &transcript{offsets: []int64{0}} }
+func newTranscript() *transcript { return &transcript{offsets: []int64{0}, styles: []string{""}} }
 
 func (t *transcript) close() {
 	if t.file != nil {
@@ -61,6 +63,8 @@ func (t *transcript) store(text string) {
 		t.mem.WriteString(text)
 	}
 	t.offsets = append(t.offsets, t.offsets[len(t.offsets)-1]+int64(len(text)))
+	next := styleAfter(t.styles[len(t.styles)-1], text)
+	t.styles = append(t.styles, strings.Clone(next))
 }
 
 func (t *transcript) block(index int) string {
@@ -87,11 +91,21 @@ var (
 )
 
 func clean(text string) string {
-	if !strings.ContainsAny(text, "\r\x1b") {
-		return text
+	// Colored logs usually contain only SGR. Keep them without the regular
+	// expression scan and allocation required for terminal control sequences.
+	for remaining := text; ; {
+		i := strings.IndexAny(remaining, "\r\x1b")
+		if i < 0 {
+			return text
+		}
+		n := sgrLen(remaining[i:])
+		if n == 0 {
+			break
+		}
+		remaining = remaining[i+n:]
 	}
 	return replayControl.ReplaceAllStringFunc(text, func(seq string) string {
-		if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") {
+		if sgrLen(seq) == len(seq) {
 			return seq
 		}
 		return ""
@@ -99,9 +113,6 @@ func clean(text string) string {
 }
 
 func (t *transcript) replaceFrame(line string) {
-	if !strings.Contains(line, "\x1b[") {
-		return
-	}
 	for _, m := range cursorUp.FindAllStringSubmatch(line, -1) {
 		count, err := strconv.Atoi(m[1])
 		if err != nil {
@@ -132,8 +143,27 @@ func (t *transcript) write(text string) {
 			t.pending.Reset()
 			t.runes = 0
 		}
-		if complete {
-			t.replaceFrame(line)
+		if strings.Contains(line, "\x1b[") {
+			t.styled = true
+			if complete {
+				t.replaceFrame(line)
+			}
+		}
+		// A read can end partway through an escape on an oversized line.
+		// Hold that suffix until the next write rather than dropping its ESC.
+		var fragment string
+		if !complete {
+			// A read may also end inside a UTF-8 rune.
+			i := len(line) - 1
+			for i > 0 && !utf8.RuneStart(line[i]) && len(line)-i < utf8.UTFMax {
+				i--
+			}
+			if i >= 0 && !utf8.FullRuneInString(line[i:]) {
+				line, fragment = line[:i], line[i:]
+			}
+			if i := strings.LastIndexByte(line, '\x1b'); i >= 0 && len(line)-i < maxSGR && sgrLen(line[i:]) == 0 {
+				line, fragment = line[:i], line[i:]+fragment
+			}
 		}
 		line = clean(line)
 		if len(line) > segment {
@@ -144,9 +174,10 @@ func (t *transcript) write(text string) {
 					if len(t.recent) > 0 {
 						t.archive(len(t.recent))
 					}
-					t.store(line[start:i])
-					count = 0
-					start = i
+					cut := sgrBoundary(line, i)
+					t.store(line[start:cut])
+					count = i - cut // a partial SGR consists entirely of ASCII
+					start = cut
 				}
 				count++
 			}
@@ -159,7 +190,8 @@ func (t *transcript) write(text string) {
 			}
 		} else {
 			t.pending.WriteString(line)
-			t.runes = utf8.RuneCountInString(line)
+			t.pending.WriteString(fragment)
+			t.runes = utf8.RuneCountInString(line) + utf8.RuneCountInString(fragment)
 		}
 	}
 }
@@ -176,17 +208,48 @@ func (t *transcript) replay(out io.Writer, limit, columns int) {
 		return
 	}
 	budget := max(segment, limit*(columns+24))
-	rows := t.recent[max(0, len(t.recent)-limit):]
+	start := max(0, len(t.recent)-limit)
+	rows := t.recent[start:]
+	active := t.styles[len(t.styles)-1]
+	// Scan only up to the last styled line before the visible window.
+	for j := start - 1; t.styled && j >= 0; j-- {
+		i := strings.LastIndexByte(t.recent[j], '\x1b')
+		if i < 0 {
+			continue
+		}
+		if strings.HasPrefix(t.recent[j][i:], sgrReset) {
+			active = ""
+			break
+		}
+		for _, row := range t.recent[:j+1] {
+			active = styleAfter(active, row)
+		}
+		break
+	}
 	tail := clean(t.pending.String())
 	if len(rows) > 0 {
-		tail = strings.Join(rows, "\n") + "\n" + tail
+		var buf strings.Builder
+		size := len(tail) + len(rows)
+		for _, row := range rows {
+			size += len(row)
+		}
+		buf.Grow(size)
+		for _, row := range rows {
+			buf.WriteString(row)
+			buf.WriteByte('\n')
+		}
+		buf.WriteString(tail)
+		tail = buf.String()
 	}
 	need := limit - len(rows)
 	for i := len(t.offsets) - 2; i >= 0 && need > 0 && t.err == nil && utf8.RuneCountInString(tail) < budget; i-- {
 		block := t.block(i)
+		active = t.styles[i]
 		n := strings.Count(block, "\n")
 		for n > need {
-			_, block, _ = strings.Cut(block, "\n")
+			var skipped string
+			skipped, block, _ = strings.Cut(block, "\n")
+			active = styleAfter(active, skipped)
 			n--
 		}
 		tail = block + tail
@@ -200,7 +263,12 @@ func (t *transcript) replay(out io.Writer, limit, columns int) {
 			pos -= n
 			remaining--
 		}
+		pos = sgrBoundary(tail, pos)
+		active = styleAfter(active, tail[:pos])
 		tail = tail[pos:]
+	}
+	if active != "" {
+		io.WriteString(out, active)
 	}
 	io.WriteString(out, tail)
 }

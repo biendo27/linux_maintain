@@ -231,8 +231,8 @@ func (d *Display) navigate(key string) {
 		return
 	}
 	d.lines = 0
-	fmt.Fprintln(d.out, clearScreen+fit("━━ Log · PgUp/PgDn scroll · End live · [v] progress", width))
-	fmt.Fprintln(d.out, strings.Join(rows, "\n"))
+	// Present a complete page in one write, including the screen clear.
+	fmt.Fprint(d.out, clearScreen, fit("━━ Log · PgUp/PgDn scroll · End live · [v] progress", width), "\n", strings.Join(rows, "\n"), "\n")
 }
 
 func (d *Display) tick() {

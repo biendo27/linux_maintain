@@ -35,7 +35,9 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 | `maintain --history [N]` | Read retained runs. Number 1 is the latest. |
 | `maintain --dry-run` | Show the plan without authentication, updates or state writes. |
 
-The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views, PgUp or PgDn to browse, and End to follow new output. Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
+The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views. Scroll with ↑, ↓, PgUp or PgDn. The page keeps its colors and stays in place while new output arrives. Home jumps to the start and End resumes live output.
+
+Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
 Weekly cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
 

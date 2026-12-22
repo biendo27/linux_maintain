@@ -27,6 +27,11 @@ func TestTTYChild(t *testing.T) {
 		fmt.Println("history exit", History(os.Getenv("MAINTAIN_UI_TEST_STATE"), 0))
 		return
 	}
+	if mode == "colors" {
+		if err := os.Unsetenv("NO_COLOR"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
 	defer signal.Stop(stop)
@@ -34,10 +39,6 @@ func TestTTYChild(t *testing.T) {
 	defer d.Close()
 	d.SetGroup("Health")
 	d.Update("Read", "Read local data", "running", 1, "")
-	for i := 0; i < 35; i++ {
-		fmt.Fprintf(d, "line-%02d\n", i)
-	}
-	fmt.Println("Batch ready")
 	control := os.NewFile(3, "control")
 	defer control.Close()
 	advance := func() {
@@ -46,6 +47,21 @@ func TestTTYChild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if mode == "colors" || mode == "plain" {
+		for i := 0; i < 66; i++ {
+			fmt.Fprintf(d, "\x1b[2K\x1b[3C%s row-%02d\n", Paint("WARN", "notice"), i)
+		}
+		fmt.Println("Batch ready")
+		advance()
+		fmt.Fprintln(d, Paint("WARN", "notice"), "newest")
+		fmt.Println("Scroll ready")
+		advance()
+		return
+	}
+	for i := 0; i < 35; i++ {
+		fmt.Fprintf(d, "line-%02d\n", i)
+	}
+	fmt.Println("Batch ready")
 	if mode == "interrupt" {
 		<-stop
 		d.Close()
@@ -221,6 +237,42 @@ func TestTTYViews(t *testing.T) {
 			} else if strings.Contains(final, "line-") {
 				t.Fatal("dashboard exit leaked transcript")
 			}
+			s.finish()
+		})
+	}
+}
+
+func TestTTYScrollColors(t *testing.T) {
+	for _, mode := range []string{"colors", "plain"} {
+		t.Run(mode, func(t *testing.T) {
+			s := startSession(t, mode, "")
+			s.expect("Batch ready")
+			check := func(key, header, row string) {
+				t.Helper()
+				s.master.WriteString(key)
+				s.expect(header)
+				body := s.expect(" " + row)
+				if strings.Contains(body, "\x1b[2K") || strings.Contains(body, "\x1b[3C") {
+					t.Fatalf("replayed terminal action in %q", body)
+				}
+				want := paint("WARN", "notice", mode == "colors")
+				if !strings.HasSuffix(body, want) || (mode == "plain" && strings.Contains(body, "\x1b[33m")) {
+					t.Fatalf("expected %q before %s, got %q", want, row, body)
+				}
+			}
+			check("v", "Live log", "row-65")
+			// The test PTY has room for 20 scrollback rows.
+			check("\x1b[A", "End live", "row-45")
+			s.control.WriteString("1")
+			if strings.Contains(s.expect("Scroll ready"), "newest") {
+				t.Fatal("fresh output leaked into frozen page")
+			}
+			check("\x1b[5~", "End live", "row-25")
+			check("\x1b[H", "End live", "row-00")
+			check("\x1b[6~", "End live", "row-20")
+			check("\x1b[F", "Live log", "newest")
+			s.control.WriteString("2")
+			s.expect(leave)
 			s.finish()
 		})
 	}

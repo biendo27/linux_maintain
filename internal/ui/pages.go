@@ -1,15 +1,16 @@
 package ui
 
-import (
-	"strings"
-
-	"github.com/mattn/go-runewidth"
-)
+import "strings"
 
 type pages struct {
 	log                     *transcript
 	width, last, index, top int
 	rows, tail              []string
+	// Neighbouring pages frequently share a block while scrolling one row.
+	cache [2]struct {
+		index int
+		rows  []string
+	}
 }
 
 func newPages(log *transcript, width int) *pages {
@@ -44,29 +45,20 @@ func tabs(text string) string {
 }
 
 func (p *pages) load(index int) []string {
+	slot := &p.cache[index%len(p.cache)]
+	if slot.rows != nil && slot.index == index {
+		return slot.rows
+	}
 	lines := p.tail
 	if index != p.last {
 		lines = strings.Split(strings.TrimSuffix(p.log.block(index), "\n"), "\n")
 	}
 	rows := make([]string, 0, len(lines))
+	active := p.log.styles[index]
 	for _, line := range lines {
-		text := printable(tabs(Plain(line)))
-		// No printable rune takes more terminal cells than its UTF-8 bytes.
-		if len(text) <= p.width {
-			rows = append(rows, text)
-			continue
-		}
-		start, col := 0, 0
-		for i, r := range text {
-			n := runewidth.RuneWidth(r)
-			if col+n > p.width && i > start {
-				rows = append(rows, text[start:i])
-				start, col = i, 0
-			}
-			col += n
-		}
-		rows = append(rows, text[start:])
+		rows = appendRows(rows, line, p.width, &active)
 	}
+	slot.index, slot.rows = index, rows
 	return rows
 }
 
@@ -92,8 +84,11 @@ func (p *pages) move(delta, page int, home bool) []string {
 	if p.top > len(p.rows) {
 		return nil
 	}
-	visible := make([]string, 0, page)
 	index, rows := p.index, p.rows[p.top:]
+	if len(rows) >= page && !(delta > 0 && index == p.last && len(rows) == page) {
+		return rows[:page:page]
+	}
+	visible := make([]string, 0, page)
 	for {
 		need := page - len(visible)
 		if delta > 0 && index == p.last && len(rows) <= need {
