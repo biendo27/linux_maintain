@@ -157,10 +157,41 @@ func copyFile(source, dest string) error {
 type snapshot struct {
 	root, folder, conflicts string
 	sources                 map[string]string
+	existing                paths
+}
+
+// Inventory names, not contents, outside the set of explicitly owned files.
+// A refresh can emit new paths before publishing its new hash index. They may
+// also be concurrent user edits, so never delete them on a failed refresh.
+func outputPaths(root string) (paths, error) {
+	found := paths{}
+	for _, area := range []string{adapter, ".codex/agents", ".codex/hooks", ".codex/scripts", ".agents/skills"} {
+		dir := filepath.Join(root, area)
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				if path == dir && os.IsNotExist(err) {
+					return nil
+				}
+				return err
+			}
+			if !entry.IsDir() {
+				found[path] = true
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 func (s *snapshot) save(native paths) error {
 	all, err := targets(s.root, native)
+	if err != nil {
+		return err
+	}
+	s.existing, err = outputPaths(s.root)
 	if err != nil {
 		return err
 	}
@@ -246,6 +277,16 @@ func (s *snapshot) restore(expected []byte) error {
 	for path, source := range s.sources {
 		if err := s.restoreOne(path, source, expected); err != nil {
 			failures = append(failures, err)
+		}
+	}
+	current, err := outputPaths(s.root)
+	if err != nil {
+		failures = append(failures, err)
+	}
+	for _, path := range slices.Sorted(maps.Keys(current)) {
+		if !s.existing[path] {
+			rel, _ := filepath.Rel(s.root, path)
+			failures = append(failures, fmt.Errorf("new file left untouched for review: %s", rel))
 		}
 	}
 	return errors.Join(failures...)
