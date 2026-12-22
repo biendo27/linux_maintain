@@ -10,13 +10,16 @@ import (
 
 func isolateSystemApps(t *testing.T) {
 	t.Helper()
-	opt, apps := systemOpt, systemApplications
-	t.Cleanup(func() { systemOpt, systemApplications = opt, apps })
-	systemOpt, systemApplications = t.TempDir(), t.TempDir()
+	opt := systemOpt
+	t.Cleanup(func() { systemOpt = opt })
+	systemOpt = t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("XDG_DATA_DIRS", t.TempDir())
 }
 
 func TestSystemDesktopWithPersonalCLI(t *testing.T) {
 	isolateSystemApps(t)
+	systemApplications := filepath.Join(os.Getenv("XDG_DATA_DIRS"), "applications")
 	home, _, _ := profile(t)
 	bin := filepath.Join(home, launchers)
 	hubDir := filepath.Join(systemOpt, "antigravity")
@@ -99,4 +102,68 @@ func TestStandaloneMixedInstallations(t *testing.T) {
 			t.Fatal(r.events)
 		}
 	}
+}
+
+func TestSystemPairWithoutLaunchers(t *testing.T) {
+	isolateSystemApps(t)
+	home := t.TempDir()
+	if SystemInstalled() || Managed(home) {
+		t.Fatal("empty installation")
+	}
+	ide(t, filepath.Join(systemOpt, "antigravity-ide"))
+	if !SystemInstalled() || Managed(home) {
+		t.Fatal("standalone IDE should require sudo without a shared profile")
+	}
+	hub(t, filepath.Join(systemOpt, "antigravity"))
+	if !Managed(home) {
+		t.Fatal("lost launcher disabled shared profile checks")
+	}
+
+	local := filepath.Join(home, ".local/opt")
+	hub(t, filepath.Join(local, "antigravity"))
+	ide(t, filepath.Join(local, "antigravity-ide"))
+	r := &desktopRun{t: t, home: home, system: true}
+	Desktop(r, false)
+	if !slices.Equal(r.events, []string{"Antigravity Hub skipped", "Antigravity IDE skipped"}) {
+		t.Fatal("system apps must not fall back to unprivileged local copies", r.events)
+	}
+	r.events = nil
+	Desktop(r, true)
+	if !slices.Equal(r.events, []string{"Antigravity Hub", "Antigravity Hub failed", "Antigravity IDE ok"}) {
+		t.Fatal(r.events)
+	}
+	bin := filepath.Join(home, launchers)
+	must(t, os.MkdirAll(bin, 0755))
+	must(t, os.Symlink("../antigravity/antigravity", filepath.Join(bin, "agy-hub")))
+	if root, err := desktopRoot(home); err != nil || root != local {
+		t.Fatal("explicit local choice ignored", root, err)
+	}
+}
+
+func TestDesktopEntrySearchOrder(t *testing.T) {
+	home, user, first, second := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("XDG_DATA_HOME", user)
+	t.Setenv("XDG_DATA_DIRS", "relative:"+first+":"+second)
+	entry := func(dir string) string { return filepath.Join(dir, "applications/antigravity.desktop") }
+	expect := func(dir string) {
+		t.Helper()
+		got, err := desktopEntry(home, "antigravity")
+		if err != nil || got != entry(dir) {
+			t.Fatal(got, err)
+		}
+	}
+	if _, err := desktopEntry(home, "antigravity"); err == nil {
+		t.Fatal("missing desktop entry accepted")
+	}
+	put(t, entry(second), "system")
+	expect(second)
+	put(t, entry(first), "higher priority")
+	expect(first)
+	must(t, os.MkdirAll(filepath.Dir(entry(user)), 0755))
+	must(t, os.Symlink("missing", entry(user)))
+	expect(user)
+	t.Setenv("XDG_DATA_HOME", "")
+	data := filepath.Join(home, ".local/share")
+	put(t, entry(data), "default user")
+	expect(data)
 }

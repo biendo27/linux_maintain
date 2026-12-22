@@ -140,6 +140,31 @@ func checkHistory(home string) error {
 	return nil
 }
 
+// Match desktop lookup order. A broken user override must not be hidden
+// by a working system entry further down the search path.
+func desktopEntry(home, name string) (string, error) {
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = filepath.Join(home, ".local/share")
+	}
+	dirs := os.Getenv("XDG_DATA_DIRS")
+	if dirs == "" {
+		dirs = "/usr/local/share:/usr/share"
+	}
+	for _, dir := range append([]string{data}, filepath.SplitList(dirs)...) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		entry := filepath.Join(dir, "applications", name+".desktop")
+		if _, err := os.Lstat(entry); err == nil {
+			return entry, nil
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("missing desktop launcher for %s", name)
+}
+
 func check(ctx context.Context, home string) (string, error) {
 	opt, err := desktopRoot(home)
 	if err != nil {
@@ -169,9 +194,9 @@ func check(ctx context.Context, home string) (string, error) {
 		return "", err
 	}
 	for _, cmd := range [][2]string{{"antigravity", hub + " %U"}, {"antigravity-ide", ide + " %F"}, {"antigravity-url-handler", hub + " --open-url %U"}} {
-		entry := filepath.Join(home, ".local/share/applications", cmd[0]+".desktop")
-		if _, err := os.Lstat(entry); os.IsNotExist(err) && opt == systemOpt {
-			entry = filepath.Join(systemApplications, cmd[0]+".desktop")
+		entry, err := desktopEntry(home, cmd[0])
+		if err != nil {
+			return "", err
 		}
 		data, err := os.ReadFile(entry)
 		if err != nil {

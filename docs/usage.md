@@ -16,9 +16,9 @@ The binary embeds the scrcpy and Antigravity shell integrations and Zsh entry po
 
 For an existing shared Antigravity installation with `~/.local/opt/antigravity-bin`, the updater checks the standalone Linux x86-64 CLI before Hub and IDE. It uses Google's release manifest, verifies SHA-512 and tests the staged CLI before replacing `~/.gemini/bin/agy`. It restores missing launcher links and leaves existing links alone. The health check verifies the shared profile, chat history location, MCP configuration and launcher paths without updating the CLI.
 
-The personal launcher can use Hub and IDE in either `/opt` or `~/.local/opt`. The `agy-hub` and `agy-ide` links select the installation, even if an older copy remains elsewhere. Conflicting links stop the Antigravity update. The system installation requires sudo for updates. The CLI and shared data remain in your home directory.
+The personal launcher can use Hub and IDE in either `/opt` or `~/.local/opt`. The `agy-hub` and `agy-ide` links select the installation, even if an older copy remains elsewhere. Conflicting links stop the Antigravity update. If both links are missing and both apps are installed under `/opt`, the updater selects that pair and the health check reports missing launchers. Updating either system app requires sudo. The CLI and shared data remain in your home directory.
 
-Run `maintain --check` to verify the active launchers and desktop entries. A personal desktop entry takes precedence over a system entry. Close the selected application before updating it. The installer checks the staged files, including executable permissions, before replacing an existing bundle.
+Run `maintain --check` to verify the active launchers and desktop entries. The check looks in the `applications` directory under `XDG_DATA_HOME` (default `~/.local/share`), then each directory in `XDG_DATA_DIRS` (default `/usr/local/share:/usr/share`). A broken personal entry takes precedence over a working system entry. Close the selected application before updating it. The installer checks the staged files, including executable permissions, before replacing an existing bundle.
 
 ## Upgrade an existing Zsh setup
 

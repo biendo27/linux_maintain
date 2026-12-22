@@ -206,6 +206,7 @@ func (r *desktopRun) Record(name, status, detail string, _ ...api.Fields) bool {
 	return status == "ok"
 }
 func TestDesktop(t *testing.T) {
+	isolateSystemApps(t)
 	home := t.TempDir()
 	hub(t, filepath.Join(home, ".local/opt/antigravity"))
 	ide(t, filepath.Join(home, ".local/opt/antigravity-ide"))
