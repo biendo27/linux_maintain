@@ -16,6 +16,10 @@ The binary embeds the scrcpy and Antigravity shell integrations and Zsh entry po
 
 For an existing shared Antigravity installation with `~/.local/opt/antigravity-bin`, the updater checks the standalone Linux x86-64 CLI before Hub and IDE. It uses Google's release manifest, verifies SHA-512 and tests the staged CLI before replacing `~/.gemini/bin/agy`. It restores missing launcher links and leaves existing links alone. The health check verifies the shared profile, chat history location, MCP configuration and launcher paths without updating the CLI.
 
+The personal launcher can use Hub and IDE in either `/opt` or `~/.local/opt`. The `agy-hub` and `agy-ide` links select the installation, even if an older copy remains elsewhere. Conflicting links stop the Antigravity update. The system installation requires sudo for updates. The CLI and shared data remain in your home directory.
+
+Run `maintain --check` to verify the active launchers and desktop entries. A personal desktop entry takes precedence over a system entry. Close the selected application before updating it. The installer checks the staged files, including executable permissions, before replacing an existing bundle.
+
 ## Upgrade an existing Zsh setup
 
 For a checkout inside `~/.config/zsh`, build with `make build`. The two autoload functions prefer that checkout's `bin/maintain`, then `~/.local/bin/maintain`. When installing from a separate checkout, save the existing functions outside the autoload directory and copy the two files in `functions/update/` to your corresponding Zsh function directory. Open a fresh shell. Leave the original Python scripts in place until you have verified the switch.

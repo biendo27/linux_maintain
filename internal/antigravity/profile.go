@@ -141,7 +141,10 @@ func checkHistory(home string) error {
 }
 
 func check(ctx context.Context, home string) (string, error) {
-	opt := filepath.Join(home, ".local/opt")
+	opt, err := desktopRoot(home)
+	if err != nil {
+		return "", err
+	}
 	if err := validate(filepath.Join(opt, "antigravity"), "Hub"); err != nil {
 		return "", err
 	}
@@ -150,7 +153,7 @@ func check(ctx context.Context, home string) (string, error) {
 	}
 	hub := filepath.Join(opt, "antigravity/antigravity")
 	ide := filepath.Join(opt, "antigravity-ide/bin/antigravity-ide")
-	if err := checkCommands(home, os.Getenv("PATH"), "shell"); err != nil {
+	if err := checkCommands(home, opt, os.Getenv("PATH"), "shell"); err != nil {
 		return "", err
 	}
 	pathValue, available, err := managerPath(ctx)
@@ -158,7 +161,7 @@ func check(ctx context.Context, home string) (string, error) {
 		return "", err
 	}
 	if available {
-		if err := checkCommands(home, pathValue, "desktop service"); err != nil {
+		if err := checkCommands(home, opt, pathValue, "desktop service"); err != nil {
 			return "", err
 		}
 	}
@@ -166,7 +169,11 @@ func check(ctx context.Context, home string) (string, error) {
 		return "", err
 	}
 	for _, cmd := range [][2]string{{"antigravity", hub + " %U"}, {"antigravity-ide", ide + " %F"}, {"antigravity-url-handler", hub + " --open-url %U"}} {
-		data, err := os.ReadFile(filepath.Join(home, ".local/share/applications", cmd[0]+".desktop"))
+		entry := filepath.Join(home, ".local/share/applications", cmd[0]+".desktop")
+		if _, err := os.Lstat(entry); os.IsNotExist(err) && opt == systemOpt {
+			entry = filepath.Join(systemApplications, cmd[0]+".desktop")
+		}
+		data, err := os.ReadFile(entry)
 		if err != nil {
 			return "", err
 		}

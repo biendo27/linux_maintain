@@ -334,9 +334,17 @@ extract_to() {
   fi
   "${prefix[@]}" chown -R root:root "$staging"
   "${prefix[@]}" chmod 0755 "$staging"
-  "${prefix[@]}" chmod +x "$staging/$executable"
+  # Keep the user-owned helper unprivileged. Check the extracted bundle
+  # and running processes before moving the live installation.
+  if ! helper validate "$staging" "$dest"; then
+    "${prefix[@]}" rm -rf -- "$staging"
+    die "validation failed; existing install at $dest is unchanged"
+  fi
   # chrome-sandbox needs setuid root for the Electron sandbox to work.
-  if "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
+  if [[ -L "$staging/chrome-sandbox" ]]; then
+    "${prefix[@]}" rm -rf -- "$staging"
+    die "refusing redirected chrome-sandbox; existing install at $dest is unchanged"
+  elif "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
     "${prefix[@]}" chmod 4755 "$staging/chrome-sandbox"
   fi
   if [[ -e "$dest" ]]; then

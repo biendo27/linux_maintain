@@ -152,6 +152,10 @@ func validate(dir, kind string) error {
 }
 
 func publish(stage, dest string) error {
+	return checkAndPublish(stage, dest, false)
+}
+
+func checkAndPublish(stage, dest string, checkOnly bool) error {
 	kind := map[string]string{"antigravity": "Hub", "antigravity-ide": "IDE"}[filepath.Base(dest)]
 	if kind == "" || filepath.Dir(stage) != filepath.Dir(dest) || !strings.HasPrefix(stage, dest+".new.") || filepath.Clean(stage) != stage || filepath.Clean(dest) != dest {
 		return errors.New("expected sibling staging directory")
@@ -185,6 +189,10 @@ func publish(stage, dest string) error {
 			return fmt.Errorf("close Antigravity %s before updating", kind)
 		}
 	}
+	// For system installs the shell performs the privileged move separately.
+	if checkOnly {
+		return nil
+	}
 	// Exchange in one syscall. The shell removes the old bundle at stage.
 	return unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, dest, flags)
 }
@@ -198,8 +206,8 @@ func Helper(ctx context.Context, args []string) error {
 	}
 	if len(args) == 3 {
 		switch args[0] {
-		case "publish":
-			if err := publish(args[1], args[2]); err != nil {
+		case "validate", "publish":
+			if err := checkAndPublish(args[1], args[2], args[0] == "validate"); err != nil {
 				return fmt.Errorf("Antigravity install refused: %w", err)
 			}
 			return nil
@@ -211,5 +219,5 @@ func Helper(ctx context.Context, args []string) error {
 			return os.WriteFile(args[2], data, 0644)
 		}
 	}
-	return errors.New("expected update-cli, publish STAGING DEST or icon ASAR OUTPUT")
+	return errors.New("expected update-cli, validate STAGING DEST, publish STAGING DEST or icon ASAR OUTPUT")
 }

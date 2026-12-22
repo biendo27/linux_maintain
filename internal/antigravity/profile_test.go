@@ -52,11 +52,12 @@ func TestSharedProfile(t *testing.T) {
 	app := filepath.Join(hubDir, "antigravity")
 	editor := filepath.Join(ideDir, "bin/antigravity-ide")
 	must(t, restoreLinks(home))
-	must(t, checkCommands(home, bin, "shell"))
+	opt := filepath.Join(home, ".local/opt")
+	must(t, checkCommands(home, opt, bin, "shell"))
 	alias := filepath.Join(home, "nested")
 	must(t, os.Symlink(ideDir, alias))
-	must(t, checkCommands(home, alias+"/../antigravity-bin", "shell"))
-	if err := checkCommands(home, filepath.Dir(filepath.Join(home, active)), "desktop service"); err == nil || !strings.Contains(err.Error(), "desktop service PATH") {
+	must(t, checkCommands(home, opt, alias+"/../antigravity-bin", "shell"))
+	if err := checkCommands(home, opt, filepath.Dir(filepath.Join(home, active)), "desktop service"); err == nil || !strings.Contains(err.Error(), "desktop service PATH") {
 		t.Fatal(err)
 	}
 	for name, cmd := range map[string]string{"antigravity": app + " %U", "antigravity-ide": editor + " %F", "antigravity-url-handler": app + " --open-url %U"} {

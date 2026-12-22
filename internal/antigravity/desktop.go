@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,28 +12,96 @@ import (
 
 const launchers = ".local/opt/antigravity-bin"
 
+var systemOpt = "/opt"
+var systemApplications = "/usr/share/applications"
+
+// Keep the explicit installation choice even while one bundle is missing.
+// A broken personal link must not redirect an update into /opt.
+func desktopRoot(home string) (string, error) {
+	local := filepath.Join(home, ".local/opt")
+	selected := ""
+	for _, app := range []struct{ alias, path string }{
+		{"agy-ide", "antigravity-ide/bin/antigravity-ide"},
+		{"agy-hub", "antigravity/antigravity"},
+	} {
+		link := filepath.Join(home, launchers, app.alias)
+		dest, err := os.Readlink(link)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var root string
+		switch dest {
+		case filepath.Join(systemOpt, app.path):
+			root = systemOpt
+		case filepath.Join("..", app.path), filepath.Join(local, app.path):
+			root = local
+		default:
+			// Accept equivalent links through distribution-provided aliases.
+			actual, err := os.Stat(link)
+			if err != nil {
+				return "", err
+			}
+			for _, candidate := range []string{local, systemOpt} {
+				expected, err := os.Stat(filepath.Join(candidate, app.path))
+				if err == nil && os.SameFile(actual, expected) {
+					root = candidate
+					break
+				}
+			}
+			if root == "" {
+				return "", fmt.Errorf("unexpected target for %s", app.alias)
+			}
+		}
+		if selected != "" && selected != root {
+			return "", fmt.Errorf("agy-hub and agy-ide point to different installations")
+		}
+		selected = root
+	}
+	if selected != "" {
+		return selected, nil
+	}
+	if isDir(filepath.Join(local, "antigravity")) || isDir(filepath.Join(local, "antigravity-ide")) {
+		return local, nil
+	}
+	return systemOpt, nil
+}
+
 func Managed(home string) bool {
 	return isDir(filepath.Join(home, launchers)) || isDir(filepath.Join(home, ".local/opt/antigravity")) && isDir(filepath.Join(home, ".local/opt/antigravity-ide"))
 }
 
 func Desktop(r api.Run, sudo bool) {
+	root, err := desktopRoot(r.Home())
+	if err != nil {
+		r.Record("Antigravity Hub", "failed", err.Error())
+		r.Record("Antigravity IDE", "failed", err.Error())
+		return
+	}
+	managed := Managed(r.Home())
 	if isDir(filepath.Join(r.Home(), launchers)) {
 		r.Step("Antigravity CLI", []string{r.Binary(), "__antigravity", "update-cli"}, 540, api.Options{NoRetry: true})
 	}
 	installer := filepath.Join(r.Root(), "scripts/install-antigravity.sh")
-	local := filepath.Join(r.Home(), ".local/opt")
 	for _, app := range []struct{ kind, dir string }{{"Hub", "antigravity"}, {"IDE", "antigravity-ide"}} {
 		label := "Antigravity " + app.kind
-		dir := filepath.Join(local, app.dir)
-		user := isDir(dir)
-		if !user {
-			if Managed(r.Home()) {
-				r.Record(label, "failed", "local application missing, /opt left alone")
-				continue
-			}
-			dir = filepath.Join("/opt", app.dir)
+		dir := filepath.Join(root, app.dir)
+		user := root != systemOpt
+		// Independent installs used to select the available copy per app.
+		if !managed && user && !isDir(dir) {
+			dir = filepath.Join(systemOpt, app.dir)
+			user = false
 		}
-		if st, err := os.Stat(installer); err != nil || !st.Mode().IsRegular() || !isDir(dir) {
+		if !isDir(dir) {
+			if managed {
+				r.Record(label, "failed", "missing application at "+dir)
+			}
+			continue
+		}
+		if st, err := os.Stat(installer); err != nil || !st.Mode().IsRegular() {
+			r.Record(label, "failed", "missing Antigravity installer")
 			continue
 		}
 		flags := []string{"--only-" + strings.ToLower(app.kind)}

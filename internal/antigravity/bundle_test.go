@@ -163,6 +163,8 @@ type desktopRun struct {
 	home   string
 	t      *testing.T
 	events []string
+	system bool
+	mixed  bool
 }
 
 func (r *desktopRun) Binary() string { return "/fixture/maintain" }
@@ -172,7 +174,11 @@ func (r *desktopRun) Probe(cmd []string, _ int, _ ...string) (string, bool) {
 	if cmd[0] == "dpkg" {
 		return "", exec.CommandContext(r.t.Context(), cmd[0], cmd[1:]...).Run() == nil
 	}
-	if !slices.Contains(cmd, "--user") || !slices.Contains(cmd, "--check") {
+	system := r.system
+	if r.mixed && slices.Contains(cmd, "--only-ide") {
+		system = !system
+	}
+	if slices.Contains(cmd, "--user") == system || !slices.Contains(cmd, "--check") {
 		r.t.Fatal(cmd)
 	}
 	return "Hub: 3.0.0\nIDE: 2.0.0", true
@@ -185,7 +191,11 @@ func (r *desktopRun) Step(name string, cmd []string, seconds int, opts ...api.Op
 		r.events = append(r.events, name)
 		return true
 	}
-	if !slices.Equal(cmd[1:], []string{"-y", "--only-hub", "--user"}) || !opts[0].NoRetry {
+	want := []string{"-y", "--only-hub"}
+	if !r.system {
+		want = append(want, "--user")
+	}
+	if !slices.Equal(cmd[1:], want) || !opts[0].NoRetry {
 		r.t.Fatal(cmd)
 	}
 	r.events = append(r.events, name)
@@ -212,6 +222,7 @@ func TestDesktop(t *testing.T) {
 }
 
 func TestStandaloneDesktop(t *testing.T) {
+	isolateSystemApps(t)
 	home, _, _ := profile(t)
 	r := &desktopRun{t: t, home: home}
 	Desktop(r, false)
