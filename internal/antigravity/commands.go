@@ -112,7 +112,11 @@ func checkCommands(home, path, label string) error {
 	for _, cmd := range [][2]string{{"agy", filepath.Join(home, launchers, "agy")}, {"agy-ide", ide}, {"agy-hub", hub}, {"antigravity", hub}, {"antigravity-ide", ide}} {
 		var actual os.FileInfo
 		for _, dir := range filepath.SplitList(path) {
-			candidate := filepath.Join(dir, cmd[0])
+			// Preserve ".." after symlink components for kernel resolution.
+			if dir == "" {
+				dir = "."
+			}
+			candidate := dir + "/" + cmd[0]
 			if executable(candidate) {
 				actual, _ = os.Stat(candidate)
 				break
@@ -151,7 +155,8 @@ func restoreLinks(home string) error {
 		} else if !os.IsNotExist(err) {
 			return err
 		}
-		if st, err := os.Stat(filepath.Join(filepath.Dir(link), dest)); err == nil && st.Mode().IsRegular() {
+		// Check the exact relative target that the symlink will resolve to.
+		if st, err := os.Stat(filepath.Dir(link) + "/" + dest); err == nil && st.Mode().IsRegular() {
 			if err := os.Symlink(dest, link); err != nil {
 				return err
 			}

@@ -53,6 +53,9 @@ func TestSharedProfile(t *testing.T) {
 	editor := filepath.Join(ideDir, "bin/antigravity-ide")
 	must(t, restoreLinks(home))
 	must(t, checkCommands(home, bin, "shell"))
+	alias := filepath.Join(home, "nested")
+	must(t, os.Symlink(ideDir, alias))
+	must(t, checkCommands(home, alias+"/../antigravity-bin", "shell"))
 	if err := checkCommands(home, filepath.Dir(filepath.Join(home, active)), "desktop service"); err == nil || !strings.Contains(err.Error(), "desktop service PATH") {
 		t.Fatal(err)
 	}
@@ -75,6 +78,17 @@ func TestSharedProfile(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	if _, err := check(t.Context(), home); err == nil || !strings.Contains(err.Error(), "PATH") {
 		t.Fatal(err)
+	}
+}
+
+func TestSymlinkedPublicBinDoesNotGetDanglingLinks(t *testing.T) {
+	home, _, _ := profile(t)
+	public := filepath.Join(home, ".local/bin")
+	must(t, os.Remove(public))
+	must(t, os.Symlink(t.TempDir(), public))
+	must(t, restoreLinks(home))
+	if _, err := os.Lstat(filepath.Join(public, "agy")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected public link, lstat error %v", err)
 	}
 }
 
