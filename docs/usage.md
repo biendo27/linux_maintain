@@ -41,7 +41,7 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 
 The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views. Scroll with ↑, ↓, PgUp or PgDn. The page keeps its colors and stays in place while new output arrives. Home jumps to the start and End resumes live output.
 
-In a color terminal, APT downloads and unpacking appear in cyan, successful setup in green, warnings in yellow and errors in red. Set `NO_COLOR` to disable highlighting. Database progress updates in place. Scrollback and `--history` show the final database count and collapse consecutive identical APT fetch lines. Repeated warnings and errors stay visible. The history viewer also applies these rules to older logs without rewriting them.
+APT chooses its own colors in the live log and scrollback. Plain lines stay plain. Set `NO_COLOR` to disable color. APT runs with terminal output and disconnected input. The live log handles progress in place and disables APT's pinned footer. Scrollback and `--history` show the final database count and collapse consecutive identical fetch lines. Repeated warnings and errors stay visible. Saved logs contain plain text, and the history viewer leaves their contents unchanged.
 
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 

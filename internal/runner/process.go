@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/biendo27/linux_maintain/internal/api"
 	"github.com/creack/pty"
 	"golang.org/x/term"
 )
@@ -105,19 +105,24 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 
 // Stream to independent consumers. Classification keeps only the final 64 KiB,
 // while a cleanup preview must be presented in its entirety.
-func execute(ctx context.Context, args []string, dir string, seconds int, out io.Writer) (int, string) {
+func execute(ctx context.Context, args []string, opts api.Options, seconds int, out io.Writer) (int, string) {
 	if ctx.Err() != nil {
 		return 130, "interrupted"
 	}
-	native := len(args) > 1 && filepath.Base(args[0]) == "mise" && args[1] == "upgrade" && term.IsTerminal(1) && term.IsTerminal(2)
+	native := opts.TerminalOutput && term.IsTerminal(1) && term.IsTerminal(2) && os.Getenv("TERM") != "dumb"
 	reader, writer, cleanup, err := outputPair(native)
+	if err != nil && native {
+		// A missing PTY should only cost us color. Fall back before starting
+		// the child so a package transaction can never run twice.
+		reader, writer, cleanup, err = outputPair(false)
+	}
 	if err != nil {
 		return 127, err.Error()
 	}
 	defer reader.Close()
 	defer cleanup()
 	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Dir = dir
+	cmd.Dir = opts.Dir
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

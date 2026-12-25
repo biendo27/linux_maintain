@@ -68,7 +68,7 @@ func (r *Run) capture(t task) (int, string) {
 	if t.name == "Mole preview" {
 		sink = io.MultiWriter(sink, &preview)
 	}
-	code, tail := execute(r.ctx, t.args, t.opts.Dir, t.limit, sink)
+	code, tail := execute(r.ctx, t.args, t.opts, t.limit, sink)
 	tail = ui.Plain(tail)
 	if strings.HasPrefix(t.name, "Mole ") {
 		r.mu.Lock()

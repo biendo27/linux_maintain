@@ -28,13 +28,14 @@ func Packages(r api.Run, sudo bool) {
 		} else if r.Step("APT update", []string{
 			"sudo", "-n", "apt-get", "-o", "APT::Update::Error-Mode=any",
 			"-o", "Acquire::https::Timeout=30", "-o", "Acquire::http::Timeout=30", "update",
-		}, 600) {
+		}, 600, api.Options{TerminalOutput: true}) {
 			// Let APT retry downloads. Never replay an interrupted dpkg transaction.
 			r.Step("APT upgrade", []string{
 				"sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt",
-				"-o", "Dpkg::Options::=--force-confold", "-o", "Acquire::Retries=3",
+				// The live log owns the screen. Disable APT's pinned footer only.
+				"-o", "Dpkg::Progress-Fancy=0", "-o", "Dpkg::Options::=--force-confold", "-o", "Acquire::Retries=3",
 				"-o", "Acquire::https::Timeout=45", "-o", "Acquire::http::Timeout=45", "upgrade", "-y",
-			}, 7200, api.Options{NoRetry: true})
+			}, 7200, api.Options{NoRetry: true, TerminalOutput: true})
 		} else {
 			r.Record("APT upgrade", "skipped", "index refresh failed")
 		}
@@ -120,7 +121,7 @@ func Runtimes(r api.Run, before *Snapshot) {
 		if r.Mode() != "update" {
 			cmd = append(cmd, "--prune")
 		}
-		if r.Step("mise tools", cmd, 2400) && r.Mode() != "update" {
+		if r.Step("mise tools", cmd, 2400, api.Options{TerminalOutput: true}) && r.Mode() != "update" {
 			r.Step("mise cache", []string{"mise", "cache", "prune"}, 180, api.Options{NoRetry: true})
 		}
 		if before.router == "active" {

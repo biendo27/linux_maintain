@@ -96,7 +96,9 @@ func (d *Display) showProgress() {
 	}
 	d.clear()
 	if w, _ := size(); d.transient != "" && w > 4 {
-		fmt.Fprintln(d.out, Detail(fit(d.transient, w-4), "changed"))
+		active := ""
+		line := appendRows(nil, d.transient, w-4, &active)[0]
+		fmt.Fprintln(d.out, "│  "+line)
 		d.lines = 1
 	}
 }

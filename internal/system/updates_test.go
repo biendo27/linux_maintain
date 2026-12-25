@@ -84,6 +84,9 @@ func TestPackages(t *testing.T) {
 	}
 	r.fail = ""
 	Packages(r, true)
+	if !r.opts["APT update"].TerminalOutput || !r.opts["APT upgrade"].TerminalOutput || !strings.Contains(r.cmds["APT upgrade"], "Dpkg::Progress-Fancy=0") {
+		t.Fatal(r.cmds, r.opts)
+	}
 	if !r.opts["APT upgrade"].NoRetry || !r.opts["Snap"].Defer || !r.opts["Flatpak"].Defer || !strings.Contains(r.cmds["APT upgrade"], "Acquire::Retries=3") {
 		t.Fatal(r.cmds, r.opts)
 	}
@@ -119,6 +122,9 @@ func TestRuntimeAndShell(t *testing.T) {
 	r.probe = func(cmd, env []string) (string, bool) { return "9Router v1.2.3", true }
 	before := &Snapshot{router: "active", versions: map[string]string{"9Router": "1.2.2"}}
 	Runtimes(r, before)
+	if !r.opts["mise tools"].TerminalOutput || r.opts["mise cache"].TerminalOutput {
+		t.Fatal(r.opts)
+	}
 	if !slices.Equal(r.names, []string{"mise tools", "mise cache", "9Router conditional restart", "Global packages · npm", "Global packages · pipx"}) || r.cmds["mise tools"] != "mise upgrade --global --yes --prune" || !r.opts["9Router conditional restart"].NoRetry {
 		t.Fatal(r.names, r.cmds)
 	}

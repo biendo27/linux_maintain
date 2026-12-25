@@ -20,7 +20,7 @@ type stream struct {
 	native, colors, open   bool
 	saved                  io.Writer
 	rows                   commandRows
-	showing                string
+	showing, active        string
 	rail, utfTail, pending string
 	row                    strings.Builder
 }
@@ -33,10 +33,11 @@ func NewStream(d *Display, name string) io.WriteCloser {
 // private log. The runner separately keeps the raw tail for classification.
 func NewLoggedStream(d *Display, name string, saved io.Writer) io.WriteCloser {
 	enabled := colorEnabled()
+	rows := commandRows{name: name}
 	return &stream{
-		d: d, colors: enabled, rail: paint("│", "task", enabled) + "  ",
-		rows: commandRows{name: name}, saved: saved,
-		native: name == "mise tools" && term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd())),
+		d: d, colors: enabled, rail: paint("│", "task", enabled && !rows.apt()) + "  ",
+		rows: rows, saved: saved,
+		native: name == "mise tools" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd())),
 	}
 }
 
@@ -141,23 +142,31 @@ func (s *stream) terminal(out *strings.Builder, line string, newline, final bool
 	}
 }
 
-func (s *stream) command(out *strings.Builder, line string, end bool) {
-	if s.rows.apt() && strings.Contains(line, "\x1b") {
-		if s.colors {
-			line = clean(line)
-		} else {
-			line = Plain(line)
-		}
+// APT can start a color on one line and emit the reset on a line of its
+// own. Keep that state even when the row filter discards the empty line.
+// End each visible row in the default style so the rail and UI stay neutral.
+func (s *stream) aptLine(line string, end bool) string {
+	if !s.colors {
+		return Plain(line)
 	}
+	line = clean(line)
+	prefix := s.active
+	s.active = styleAfter(prefix, line)
+	if !s.open {
+		line = prefix + line
+	}
+	if end && s.active != "" {
+		line += sgrReset
+	}
+	return line
+}
+
+func (s *stream) command(out *strings.Builder, line string, end bool) {
 	if line != "" {
 		if !s.open {
 			out.WriteString(s.rail)
-			if s.colors {
-				if role := s.rows.role(line); role != "" && !strings.Contains(line, "\x1b") {
-					line = paint(line, role, true)
-				} else {
-					line = highlight(line)
-				}
+			if s.colors && !s.rows.apt() {
+				line = highlight(line)
 			}
 			s.open = true
 		}
@@ -170,7 +179,7 @@ func (s *stream) command(out *strings.Builder, line string, end bool) {
 }
 
 // Keep unframed messages streaming for other commands. Only wait for
-// text that may be a redraw, or needs a complete row for package styling.
+// text that may be a redraw, or needs a complete row for progress filtering.
 func (s *stream) bufferRow(part string) bool {
 	if s.open || s.row.Len()+len(part) > 16<<10 {
 		return false
@@ -233,7 +242,10 @@ func (s *stream) renderRows(text string, final bool) {
 		}
 		previous := s.rows.progress
 		end := i >= 0 || final
-		if !s.open && end && !s.rows.keep(Plain(line), overwrite) {
+		if s.rows.apt() {
+			line = s.aptLine(line, end)
+		}
+		if !s.open && end && !s.rows.keep(line, overwrite) {
 			// Flatpak uses complete lines for each stage of its progress.
 			if s.rows.name == "Flatpak" {
 				s.flush(&out)

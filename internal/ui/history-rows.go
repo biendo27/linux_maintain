@@ -189,10 +189,10 @@ func (r run) rows(folder *os.File, opened selection, emit func(historyRow)) {
 				if !rows.keep(line, false) {
 					continue
 				}
-				emit(historyRow{key, rows.role(line), "      " + printable(tabs(line))})
+				emit(historyRow{key, "", "      " + printable(tabs(line))})
 			}
 			if rows.progress != "" && e.name != "Flatpak" {
-				emit(historyRow{key, "changed", "      " + printable(tabs(rows.progress))})
+				emit(historyRow{key, "", "      " + printable(tabs(rows.progress))})
 			}
 		}
 	}

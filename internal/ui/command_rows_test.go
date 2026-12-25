@@ -18,6 +18,7 @@ func TestPackageRows(t *testing.T) {
 		{"APT upgrade", dpkgFrames + "Unpacking gói (2) ...\r\nSetting up gói (2) ...", "│  (Reading database ... 123 files and directories currently installed.)\n│  Unpacking gói (2) ...\n│  Setting up gói (2) ...\n"},
 		{"APT update", "Get:1 source\nGet:1 source\nGet:2 other\nW: again\nW: again\nGet:1 source\n", "│  Get:1 source\n│  Get:2 other\n│  W: again\n│  W: again\n│  Get:1 source\n"},
 		{"APT update", "\nGet:1 source\n10% [Working]\rGet:1 source\nErr:2 source\nErr:2 source\n", "│  Get:1 source\n│  Err:2 source\n│  Err:2 source\n"},
+		{"APT update", "\rGet:1 source  \n\r65% [1 demo 1 MB/2 MB 50%]  1.5 MB/s 1s\r   \rGet:1 source\nFetched 2 MB\n", "│  Get:1 source  \n│  Fetched 2 MB\n"},
 		{"APT upgrade", "\x1b[36mUnpacking demo\x1b[0m\r\n", "│  Unpacking demo\n"},
 		{"Command", "10%\r\n20%\r\n", "│  10%\n│  20%\n"},
 		{"Command", "   10%\r  25%\rDone\n", "│  Done\n"},
@@ -59,26 +60,28 @@ func TestSavedPackageRows(t *testing.T) {
 	}
 }
 
-func TestPackageColorsAndIsolation(t *testing.T) {
-	for range 2 {
-		var live, saved bytes.Buffer
-		s := stream{d: &Display{out: &live, verbose: true}, saved: &saved, colors: true, rail: "│  ", rows: commandRows{name: "APT upgrade"}}
-		for _, c := range []struct{ line, role string }{
-			{"Get:1 demo", "changed"}, {"Hit:2 demo", "ok"}, {"Summary:", "section"},
-			{"Preparing to unpack demo ...", "changed"}, {"Unpacking demo ...", "changed"},
-			{"Setting up demo ...", "ok"}, {"Processing triggers for demo ...", "task"},
-			{"W: notice", "notice"}, {"E: failed", "failed"}, {"dpkg: error processing demo", "failed"},
-		} {
-			for _, b := range []byte(c.line + "\r\n") {
-				s.Write([]byte{b})
+func TestPackageNativeColors(t *testing.T) {
+	// APT can reset a style on its own line after a multi-line package list.
+	const list = "Upgrading:\n\x1b[32m  pkg-one\n  pkg-two\n\x1b[0m\nSummary:\n"
+	const errLine = "\x1b[1;31mError: \x1b[0m\x1b[1mUnable to fetch\x1b[0m"
+	const plain = "Get:1 demo\nUnpacking demo ...\nSetting up demo ...\nW: notice\nE: failed\n"
+	for _, name := range []string{"APT upgrade", "APT update"} {
+		for _, n := range []int{1, 3, 4096} {
+			var live, replay bytes.Buffer
+			log := newTranscript()
+			s := stream{d: &Display{out: &live, verbose: true, log: log}, colors: true, rail: "│  ", rows: commandRows{name: name}}
+			input := plain + list + "\x1b[2K" + errLine + "\n"
+			for i := 0; i < len(input); i += n {
+				io.WriteString(&s, input[i:min(i+n, len(input))])
 			}
-			if s.rows.role(c.line) != c.role || live.String() != "│  "+paint(c.line, c.role, true)+"\n" || saved.String() != c.line+"\n" {
-				t.Fatalf("%s live %q, saved %q", c.line, live.String(), saved.String())
+			s.Close()
+			log.replay(&replay, 0, 0)
+			log.close()
+			want := "│  " + strings.ReplaceAll(plain, "\n", "\n│  ") + "Upgrading:\n│  \x1b[32m  pkg-one\x1b[0m\n│  \x1b[32m  pkg-two\x1b[0m\n│  Summary:\n│  " + errLine + "\n"
+			if live.String() != want || replay.String() != want {
+				t.Errorf("%s n=%d live=%q replay=%q", name, n, live.String(), replay.String())
 			}
-			live.Reset()
-			saved.Reset()
 		}
-		s.Close()
 	}
 }
 

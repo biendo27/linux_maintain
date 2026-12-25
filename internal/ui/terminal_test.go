@@ -54,7 +54,7 @@ func TestTTYChild(t *testing.T) {
 		stream := NewStream(d, "APT upgrade")
 		io.WriteString(stream, "(Reading database ... 5%\r(Reading database ... 100%\r"+
 			"(Reading database ... 123 files and directories currently installed.)\r\n"+
-			"Unpacking demo (2) over (1) ...\r\n")
+			"\x1b[32m  demo\x1b[0m\r\nUnpacking demo (2) over (1) ...\r\n")
 		for i := 0; i < 30; i++ {
 			fmt.Fprintf(stream, "row-%02d\r\n", i)
 		}
@@ -309,7 +309,8 @@ func TestTTYAPTUpgrade(t *testing.T) {
 					(view != "live" && strings.Count(plain, "(Reading database") != 1) {
 					t.Fatalf("%s: unexpected APT rows %q", view, body)
 				}
-				if (mode == "apt-colors" && !strings.Contains(body, "\x1b[36mUnpacking")) ||
+				if !strings.Contains(body, "│  Unpacking demo") ||
+					(mode == "apt-colors" && !strings.Contains(body, "│  \x1b[32m  demo\x1b[0m")) ||
 					(mode == "apt-plain" && sgr.MatchString(body)) {
 					t.Fatalf("%s: unexpected APT color %q", view, body)
 				}
