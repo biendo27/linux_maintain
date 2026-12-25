@@ -183,12 +183,16 @@ func (r run) rows(folder *os.File, opened selection, emit func(historyRow)) {
 				output = "No console output saved."
 			}
 			output = strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\r", "\n")
+			rows := commandRows{name: e.name}
 			for line := range strings.SplitSeq(strings.TrimSuffix(output, "\n"), "\n") {
 				line = Plain(line)
-				if e.name == "Flatpak" && flatProgress.MatchString(strings.TrimSpace(line)) {
+				if !rows.keep(line, false) {
 					continue
 				}
-				emit(historyRow{key, "", "      " + printable(tabs(line))})
+				emit(historyRow{key, rows.role(line), "      " + printable(tabs(line))})
+			}
+			if rows.progress != "" && e.name != "Flatpak" {
+				emit(historyRow{key, "changed", "      " + printable(tabs(rows.progress))})
 			}
 		}
 	}

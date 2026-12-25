@@ -60,9 +60,9 @@ func (r *Run) capture(t task) (int, string) {
 	r.mu.Unlock()
 	var sink io.Writer = logWriter{r, n}
 	if !t.opts.Hidden {
-		stream := ui.NewStream(r.display, t.name)
+		stream := ui.NewLoggedStream(r.display, t.name, sink)
 		defer stream.Close()
-		sink = io.MultiWriter(sink, stream)
+		sink = stream
 	}
 	var preview bytes.Buffer
 	if t.name == "Mole preview" {

@@ -41,6 +41,8 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 
 The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views. Scroll with ↑, ↓, PgUp or PgDn. The page keeps its colors and stays in place while new output arrives. Home jumps to the start and End resumes live output.
 
+In a color terminal, APT downloads and unpacking appear in cyan, successful setup in green, warnings in yellow and errors in red. Set `NO_COLOR` to disable highlighting. Database progress updates in place. Scrollback and `--history` show the final database count and collapse consecutive identical APT fetch lines. Repeated warnings and errors stay visible. The history viewer also applies these rules to older logs without rewriting them.
+
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
 Weekly cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.

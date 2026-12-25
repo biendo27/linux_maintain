@@ -86,9 +86,6 @@ func (d *Display) clear() {
 func (d *Display) progress(text string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.verbose && !d.tty && text == "" && d.transient != "" {
-		fmt.Fprintln(d.out, Detail(d.transient, ""))
-	}
 	d.transient = text
 	d.showProgress()
 }
@@ -99,7 +96,7 @@ func (d *Display) showProgress() {
 	}
 	d.clear()
 	if w, _ := size(); d.transient != "" && w > 4 {
-		fmt.Fprintln(d.out, Detail(fit(d.transient, w-4), ""))
+		fmt.Fprintln(d.out, Detail(fit(d.transient, w-4), "changed"))
 		d.lines = 1
 	}
 }
