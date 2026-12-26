@@ -101,7 +101,9 @@ func TestModes(t *testing.T) {
 				"mo clean --dry-run": mode == "auto" || mode == "full" || mode == "clean",
 				"mo optimize":        mode == "auto" || mode == "full" || mode == "optimize",
 				"Health":             mode != "clean" && mode != "optimize",
-				"Inventory":          mode == "auto" || mode == "full",
+				"Inventory":          false,
+				"Firmware":           false,
+				"APT review":         false,
 			} {
 				if strings.Contains(out, label) != want {
 					t.Errorf("%s: %s", label, out)
@@ -117,8 +119,14 @@ func TestModes(t *testing.T) {
 	}
 }
 
-func TestDryRunAppsWithRecentSchedule(t *testing.T) {
+func TestDryRunWithRecentSchedule(t *testing.T) {
 	f := setup(t)
+	// Reuse Mole's call log to detect any execution during preview.
+	for _, tool := range []string{"apt", "fwupdmgr"} {
+		if err := os.Symlink("mo", filepath.Join(f.bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.MkdirAll(f.dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +150,12 @@ func TestDryRunAppsWithRecentSchedule(t *testing.T) {
 			want := mode == "auto" || mode == "update" || mode == "full"
 			for run := 1; run <= 2; run++ {
 				out := f.invoke(t, 0, args...)
+				if strings.Count(out, "Firmware") != 1 || strings.Contains(out, "APT review") != want {
+					t.Errorf("run %d: unexpected firmware or APT preview\n%s", run, out)
+				}
+				if _, err := os.Stat(filepath.Join(f.home, "calls")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("run %d: dry run executed a tool", run)
+				}
 				fields := strings.Fields(out)
 				for _, name := range apps {
 					if slices.Contains(fields, name) != want {
@@ -153,6 +167,50 @@ func TestDryRunAppsWithRecentSchedule(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFirmwareReport(t *testing.T) {
+	f := setup(t)
+	for i, tc := range []struct{ mode, response, want string }{
+		{"--optimize", `echo '{"Devices":[{"DeviceId":"PRIVATE"},{"DeviceId":"PRIVATE"}]}'`, "updates available for 2 devices"},
+		{"--check", `echo '{"Devices":[]}'`, "no updates in local metadata"},
+		{"--optimize", "exit 2", "no updates in local metadata"},
+		{"--optimize", `echo '{}'`, "invalid device list"},
+		{"--optimize", "exit 1", "could not check local metadata"},
+	} {
+		script := `#!/bin/sh
+echo "$*" >> "$HOME/firmware-calls"
+` + tc.response + "\n"
+		if err := os.WriteFile(filepath.Join(f.bin, "fwupdmgr"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		// The isolated PATH has no Zsh. Other health failures must not suppress firmware checks.
+		code := 0
+		if tc.mode == "--check" {
+			code = 1
+		}
+		out := f.invoke(t, code, tc.mode)
+		if tc.mode == "--check" && !strings.Contains(strings.Join(strings.Fields(out), " "), "FAIL Zsh syntax and autoload") {
+			t.Fatal(out)
+		}
+		if !strings.Contains(out, tc.want) || strings.Contains(out, "PRIVATE") {
+			t.Fatal(out)
+		}
+		if i == 0 {
+			_, summary, _ := strings.Cut(out, "Maintain · Summary")
+			if !strings.Contains(summary, tc.want) || !strings.Contains(summary, "fwupdmgr get-updates") {
+				t.Fatal(summary)
+			}
+		}
+		history := f.invoke(t, 0, "--history", "1")
+		if !strings.Contains(history, tc.want) || strings.Contains(history, "PRIVATE") || strings.Contains(read(t, filepath.Join(f.dir, "history.json")), "PRIVATE") {
+			t.Fatal(history)
+		}
+		const query = "get-updates --json --no-authenticate --no-unreported-check --no-metadata-check\n"
+		if got := read(t, filepath.Join(f.home, "firmware-calls")); got != strings.Repeat(query, i+1) {
+			t.Fatal(got)
+		}
 	}
 }
 
@@ -181,7 +239,7 @@ func TestDueAndOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := schedule(r, false)
-		if p.weekly != (mode == "clean" || mode == "full") || p.monthly != (mode == "auto" || mode == "full") || p.optimize != (mode == "full" || mode == "optimize") {
+		if p.weekly != (mode == "clean" || mode == "full") || p.optimize != (mode == "full" || mode == "optimize") {
 			t.Error(mode, p)
 		}
 		if mode == "auto" && (!schedule(r, true).weekly || !slices.Equal(p.stages(mode), []string{"CLI & maintenance", "System", "Applications", "Developer tools", "Projects", "Shell", "Health"})) {

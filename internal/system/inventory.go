@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/biendo27/linux_maintain/internal/api"
 )
 
 func (m *inventory) flatpak() error {
@@ -138,60 +140,73 @@ func (m *inventory) mise() error {
 	return nil
 }
 
-func (m *inventory) firmware() error {
+// Firmware reads local fwupd metadata only. Device identifiers stay out of logs.
+func Firmware(r api.Run) {
+	r.Begin("Firmware")
+	m := inventory{ctx: r.Context(), home: r.Home(), environment: maintenanceEnv()}
 	out, err := m.run(45, "fwupdmgr", "get-updates", "--json", "--no-authenticate", "--no-unreported-check", "--no-metadata-check")
 	var data struct{ Devices []json.RawMessage }
-	if err == nil {
-		if json.Unmarshal([]byte(out), &data) != nil || data.Devices == nil {
-			return errors.New("invalid device list")
-		}
-	} else if exitCode(err) != 2 {
-		return err
+	if r.Context().Err() != nil {
+		return
 	}
-	fmt.Fprintf(m.out, "Firmware: %d devices with updates in local metadata (report only)\n", len(data.Devices))
-	return nil
+	switch {
+	case exitCode(err) == 2: // fwupdmgr found nothing to do.
+	case err != nil:
+		r.Record("Firmware", "notice", "could not check local metadata · review with fwupdmgr get-updates", api.Fields{"reason": "check_failed"})
+		return
+	case json.Unmarshal([]byte(out), &data) != nil || data.Devices == nil:
+		r.Record("Firmware", "notice", "invalid device list from fwupdmgr", api.Fields{"reason": "invalid_response"})
+		return
+	}
+	count := len(data.Devices)
+	status, detail := "ok", "no updates in local metadata"
+	if count > 0 {
+		status = "notice"
+		devices := "devices"
+		if count == 1 {
+			devices = "device"
+		}
+		detail = fmt.Sprintf("updates available for %d %s · review with fwupdmgr get-updates", count, devices)
+	}
+	r.Record("Firmware", status, detail, api.Fields{"devices_with_updates": count})
 }
 
-func (m *inventory) orphans() error {
-	out, err := m.run(45, "apt-get", "--simulate", "autoremove")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(m.out, "APT: %d autoremove candidates. Review with apt-get --simulate autoremove.\n", strings.Count("\n"+out, "\nRemv "))
-	return nil
-}
-
-func (m *inventory) manual() error {
-	out, err := m.run(45, "apt-mark", "showmanual")
-	if err != nil {
-		return err
-	}
-	count := strings.Count(out, "\n")
-	if out != "" && !strings.HasSuffix(out, "\n") {
-		count++
-	}
-	fmt.Fprintf(m.out, "APT: %d manually marked packages. Review with apt-mark showmanual.\n", count)
-	if !available("apt") {
-		return nil
-	}
-	out, err = m.run(45, "apt", "list", "?obsolete")
-	if err != nil {
-		return err
-	}
-	var names []string
-	for line := range strings.SplitSeq(out, "\n") {
-		if strings.Contains(line, "/now ") {
-			name, _, _ := strings.Cut(line, "/")
-			names = append(names, name)
+// Keep both queries read-only and preserve either result if the other fails.
+func reviewAPT(r api.Run) {
+	r.Begin("APT review")
+	metrics := api.Fields{}
+	var parts []string
+	status := "ok"
+	if out, ok := r.Probe([]string{"apt-get", "--simulate", "autoremove"}, 45, "LC_ALL=C.UTF-8", "NO_COLOR=1"); ok {
+		count := strings.Count("\n"+out, "\nRemv ")
+		metrics["autoremove_candidates"] = count
+		parts = append(parts, fmt.Sprintf("%d autoremove candidates", count))
+		if count > 0 {
+			r.Detail("Review with apt-get --simulate autoremove")
 		}
+	} else {
+		status = "notice"
+		parts = append(parts, "could not simulate autoremove")
 	}
-	fmt.Fprintf(m.out, "APT: %d installed packages without a current source\n", len(names))
-	if len(names) > 0 {
-		list := strings.Join(names[:min(20, len(names))], ", ")
-		if len(names) > 20 {
-			list += " …"
+	if out, ok := r.Probe([]string{"apt", "list", "?obsolete"}, 45, "LC_ALL=C.UTF-8", "NO_COLOR=1"); ok {
+		var names []string
+		for line := range strings.SplitSeq(out, "\n") {
+			if name, _, found := strings.Cut(line, "/now "); found {
+				names = append(names, name)
+			}
 		}
-		fmt.Fprintln(m.out, "  "+list)
+		metrics["obsolete"] = len(names)
+		parts = append(parts, fmt.Sprintf("%d without a current source", len(names)))
+		if len(names) > 0 {
+			list := strings.Join(names[:min(20, len(names))], ", ")
+			if len(names) > 20 {
+				list += " …"
+			}
+			r.Detail("Packages without a current source · " + list)
+		}
+	} else {
+		status = "notice"
+		parts = append(parts, "could not list packages without a current source")
 	}
-	return nil
+	r.Record("APT review", status, strings.Join(parts, " · "), metrics)
 }

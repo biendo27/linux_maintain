@@ -81,6 +81,25 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestReviewHistoryWithoutLogs(t *testing.T) {
+	state, folder := sampleHistory(t)
+	write(t, filepath.Join(state, "history.json"), fmt.Sprintf(`[{"log_id":"%s","steps":{
+	"Firmware":{"status":"notice","number":3,"devices_with_updates":2},
+	"APT review":{"status":"ok","number":4,"autoremove_candidates":0,"obsolete":5},
+	"Monthly inventory":{"status":"ok","number":5}
+	}}]`, filepath.Base(folder)))
+	out := report(t, state, 1, 0)
+	for _, want := range []string{"2 devices with firmware updates", "0 autoremove candidates", "5 without a current source", "Storage", "Monthly inventory"} {
+		if !strings.Contains(out, want) {
+			t.Error(want, out)
+		}
+	}
+	write(t, filepath.Join(folder, "4.result"), "0 autoremove candidates · 5 without a current source")
+	if got := report(t, state, 1, 0); strings.Count(got, "5 without a current source") != 1 {
+		t.Fatal(got)
+	}
+}
+
 func TestHistoryUntrustedPaths(t *testing.T) {
 	for _, part := range []string{"1.log", "1.result", "folder", "logs", "history.json"} {
 		t.Run(part, func(t *testing.T) {

@@ -73,6 +73,23 @@ func (r *stageRun) Probe(cmd []string, _ int, env ...string) (string, bool) { re
 
 func TestPackages(t *testing.T) {
 	r := newStage(t, "apt", "snap", "flatpak")
+	var queries []string
+	r.probe = func(cmd, env []string) (string, bool) {
+		if !slices.Contains(env, "LC_ALL=C.UTF-8") || !slices.Contains(env, "NO_COLOR=1") {
+			t.Fatal(env)
+		}
+		query := strings.Join(cmd, " ")
+		queries = append(queries, query)
+		switch query {
+		case "apt-get --simulate autoremove":
+			return "Remv foo\nKeep bar\nRemv baz", true
+		case "apt list ?obsolete":
+			return "Listing...\nfoo/now 1.0\nbar/stable,now 2.0", true
+		default:
+			t.Fatal(cmd)
+			return "", false
+		}
+	}
 	Packages(r, false)
 	if !slices.Equal(r.names, []string{"Flatpak"}) || r.records["APT"] != "skipped" || r.records["Snap"] != "skipped" {
 		t.Fatal(r.names, r.records)
@@ -82,13 +99,36 @@ func TestPackages(t *testing.T) {
 	if r.records["APT upgrade"] != "skipped" || r.cmds["APT upgrade"] != "" {
 		t.Fatal(r.cmds)
 	}
+	r.fail = "APT upgrade"
+	Packages(r, true)
+	if len(queries) != 0 || r.records["APT review"] != "" {
+		t.Fatal("review without a successful upgrade", queries, r.records)
+	}
 	r.fail = ""
 	Packages(r, true)
+	review := r.metrics["APT review"]
+	if !slices.Equal(queries, []string{"apt-get --simulate autoremove", "apt list ?obsolete"}) || r.records["APT review"] != "ok" || review["autoremove_candidates"] != 2 || review["obsolete"] != 1 {
+		t.Fatal(queries, r.records, review)
+	}
 	if !r.opts["APT update"].TerminalOutput || !r.opts["APT upgrade"].TerminalOutput || !strings.Contains(r.cmds["APT upgrade"], "Dpkg::Progress-Fancy=0") {
 		t.Fatal(r.cmds, r.opts)
 	}
 	if !r.opts["APT upgrade"].NoRetry || !r.opts["Snap"].Defer || !r.opts["Flatpak"].Defer || !strings.Contains(r.cmds["APT upgrade"], "Acquire::Retries=3") {
 		t.Fatal(r.cmds, r.opts)
+	}
+}
+
+func TestAPTReviewPartialFailure(t *testing.T) {
+	for unavailable, want := range map[string]string{"apt": "autoremove_candidates", "apt-get": "obsolete"} {
+		r := newStage(t, "apt", "apt-get")
+		r.probe = func(cmd, env []string) (string, bool) {
+			return "", cmd[0] != unavailable
+		}
+		Packages(r, true)
+		review := r.metrics["APT review"]
+		if r.records["APT review"] != "notice" || len(review) != 1 || review[want] != 0 {
+			t.Fatal(unavailable, r.records, review)
+		}
 	}
 }
 

@@ -70,7 +70,7 @@ var errorsByType = [][3]string{
 	{"certificate", `certificate verify failed|SSL certificate problem`, "certificate verification failed"},
 }
 
-var componentError = regexp.MustCompile(`(?m)^(Flatpak|Snap|Snap retention|Docker|APT autoclean|npm cache verify|pnpm store prune|uv cache prune|mise inventory|Firmware|APT orphan review|APT manual review): (failed \(exit -?\d+\)|unavailable or invalid response)(.*)$`)
+var componentError = regexp.MustCompile(`(?m)^(Flatpak|Snap|Snap retention|Docker|APT autoclean|npm cache verify|pnpm store prune|uv cache prune|mise inventory): (failed \(exit -?\d+\)|unavailable or invalid response)(.*)$`)
 var toolError = regexp.MustCompile(`(?m)^(?:orca-ide|openscreen|ollama|vicinae|discord): (apt-get|curl|dpkg-deb|dpkg-query|sudo) failed \(exit (-?\d{1,3})\)$`)
 var hint = regexp.MustCompile(`(?i)^(E:|sudo:|curl:|dpkg:)|\berror\b|denied|cannot|failed`)
 
@@ -83,7 +83,7 @@ func failure(name string, code int, tail string, limit int) (string, api.Fields)
 	case 130:
 		return "run cancelled before completion", api.Fields{"reason": "interrupted"}
 	}
-	if name == "Weekly maintenance" || name == "Monthly inventory" {
+	if name == "Weekly maintenance" {
 		var failed, parts []string
 		for _, row := range componentError.FindAllStringSubmatch(tail, -1) {
 			parts = append(parts, row[1])

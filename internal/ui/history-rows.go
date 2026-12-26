@@ -21,7 +21,7 @@ func legacyGroup(name string) string {
 		{"Developer tools", []string{"mise ", "9Router version", "Global packages", "AgentKit CLI"}},
 		{"Projects", []string{"AgentKit ", "Codex agent"}},
 		{"Shell", []string{"Zim ", "Zsh "}},
-		{"Health", []string{"CLI health", "9Router HTTP", "Local Docker", "System services", "User services", "Reboot"}},
+		{"Health", []string{"CLI health", "9Router HTTP", "Local Docker", "System services", "User services", "Firmware", "Reboot"}},
 	} {
 		for _, prefix := range rule.prefixes {
 			if strings.HasPrefix(name, prefix) {
@@ -53,8 +53,19 @@ func summary(groups ...group) string {
 	return strings.Join(labels, " · ")
 }
 
-func (r run) details(e entry) string {
+func (r run) details(e entry, hasResult bool) string {
 	var parts []string
+	if !hasResult {
+		for _, count := range [][2]string{
+			{"devices_with_updates", "devices with firmware updates"},
+			{"autoremove_candidates", "autoremove candidates"},
+			{"obsolete", "without a current source"},
+		} {
+			if n, ok := integer(e.data[count[0]]); ok {
+				parts = append(parts, fmt.Sprintf("%d %s", n, count[1]))
+			}
+		}
+	}
 	for _, key := range []string{"reason", "code", "attempts", "before", "available", "new_failures", "previous_failures"} {
 		if key == "attempts" && e.data[key] == json.Number("1") {
 			continue
@@ -157,7 +168,7 @@ func (r run) rows(folder *os.File, opened selection, emit func(historyRow)) {
 			}
 			path := strconv.Itoa(e.number)
 			result := strings.TrimSpace(printable(Plain(readFile(folder, path+".result"))))
-			detail := r.details(e)
+			detail := r.details(e, result != "")
 			hint := result
 			if hint == "" {
 				hint = detail

@@ -133,7 +133,7 @@ func (p plan) stages(mode string) []string {
 	if p.update {
 		out = append(out, "System", "Applications", "Developer tools", "Projects", "Shell")
 	}
-	if p.health {
+	if p.health || p.firmware {
 		out = append(out, "Health")
 	}
 	return out
@@ -187,8 +187,11 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 			system.Shell(r)
 		case "Health":
 			r.RetryLater()
-			if r.Context().Err() == nil {
+			if p.health && r.Context().Err() == nil {
 				system.Health(r, before, report)
+			}
+			if p.firmware && r.Context().Err() == nil {
+				system.Firmware(r)
 			}
 		default:
 			p.maintain(r, sudo)

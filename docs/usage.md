@@ -35,7 +35,7 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 | `maintain --update` | Run updates and health checks. |
 | `maintain --clean` | Preview optional Mole cleanup and run weekly maintenance now. |
 | `maintain --optimize` | Run Mole optimization now. |
-| `maintain --check` | Check tools, services, shell and reboot status. Record the result. |
+| `maintain --check` | Check tools, services, shell, firmware and reboot status. Record the result. |
 | `maintain --history [N]` | Read retained runs. Number 1 is the latest. |
 | `maintain --dry-run` | Show the plan without authentication, updates or state writes. |
 
@@ -47,6 +47,12 @@ Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for fail
 
 Every run of `maintain` or `update-all` in the default, `--update` or `--full` mode checks installed copies of Orca IDE, Openscreen, Ollama, Vicinae and Discord for new releases. Previous check dates do not delay these checks. Orca IDE and Openscreen can update automatically when closed, with sudo and a verified package. Ollama, Vicinae and Discord report available updates for manual installation.
 
-In the default mode, cleanup and optimization are due every 7 days. Cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
+When `fwupdmgr` is installed, every run checks local firmware metadata, including `--clean`, `--optimize` and `--check`. History and dry runs skip the query. The summary reports available updates for manual review with `fwupdmgr get-updates`. The check never refreshes metadata or installs firmware.
+
+After each successful APT upgrade, `apt-get --simulate autoremove` counts unused dependencies and `apt list '?obsolete'` lists installed packages without a current source. The review never removes packages. See the APT review step in `maintain --history` for counts and up to 20 package names. Older monthly timestamps are ignored.
+
+In the default mode, cleanup and optimization are due every 7 days. Cleanup also runs if free space falls below 10%. Each cleanup counts installed mise versions that are inactive in your home directory. Individual projects may still need them. The mise update compares global versions before and after the upgrade to report changes.
+
+Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
 
 State lives under `$XDG_STATE_HOME/update-all`, defaulting to `~/.local/state/update-all`. Both commands share one lock. The index retains 10 runs. Logs are private and redact common credentials, but review any output before sharing it. A normal update can use sudo, update registered AgentKit projects and refresh compatible Codex models. Use `--dry-run` first.

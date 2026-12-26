@@ -3,7 +3,6 @@ package system
 import (
 	"bytes"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -56,8 +55,7 @@ echo '{"ruby":[{"active":true},{"active":false}]}'`)
 	var out, diag bytes.Buffer
 	m := inventory{ctx: t.Context(), home: home, environment: maintenanceEnv(), out: &out, diagnostics: &diag}
 	m.weekly(true, false, false)
-	m.step("mise", "mise inventory", m.mise)
-	if m.failed || diag.Len() != 0 || file(filepath.Join(home, "write")) || strings.Contains(out.String(), "private") {
+	if m.failed || diag.Len() != 0 || file(filepath.Join(home, "write")) || strings.Contains(out.String(), "private") || strings.Count(out.String(), "mise:") != 1 {
 		t.Fatal(out.String(), diag.String())
 	}
 	for _, want := range []string{"3 disabled revisions, 1 snaps", "Docker Images: 12.1GB, reclaimable 1.1GB (9%)", "AgentKit: cache preserved", "privileged Snap query skipped", "npm cache verify: skipped", "mise: 1/2"} {
@@ -81,35 +79,21 @@ func TestWeeklyDelegationAndFailureIsolation(t *testing.T) {
 	}
 }
 
-func TestMonthlyInventory(t *testing.T) {
+func TestWeeklyInventoryOnly(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
-	executable(t, home, "fwupdmgr", `[ "$*" = "get-updates --json --no-authenticate --no-unreported-check --no-metadata-check" ]
-exit 2`)
-	executable(t, home, "apt-get", `[ "$*" = "--simulate autoremove" ]
-printf "Remv foo\nKeep bar\nRemv baz\n"`)
-	executable(t, home, "apt-mark", `[ "$*" = "showmanual" ]
-printf "foo\nbar\n"`)
-	executable(t, home, "apt", `[ "$*" = "list ?obsolete" ]
-echo "foo/now 1.0"`)
-	if err := Maintenance(t.Context(), []string{"monthly"}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"fwupdmgr", "apt-mark", "apt-get", "apt"} {
+		executable(t, home, name, `echo called > "$HOME/unexpected"; exit 1`)
 	}
-	var out bytes.Buffer
-	m := inventory{ctx: t.Context(), home: home, environment: maintenanceEnv(), out: &out, diagnostics: os.Stderr}
-	for _, query := range []func() error{m.firmware, m.orphans, m.manual} {
-		if err := query(); err != nil {
-			t.Fatal(err)
-		}
+	if err := Maintenance(t.Context(), []string{"monthly"}); err == nil {
+		t.Fatal("retired monthly helper accepted")
 	}
-	for _, want := range []string{"0 devices", "2 autoremove candidates", "2 manually marked", "1 installed packages", "  foo"} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatal(want, out.String())
-		}
+	if err := Maintenance(t.Context(), []string{"weekly", "--check-only"}); err != nil || file(filepath.Join(home, "unexpected")) {
+		t.Fatal("unexpected package or firmware query", err)
 	}
 	executable(t, home, "mise", "echo invalid")
-	if err := Maintenance(t.Context(), []string{"monthly"}); err == nil {
+	if err := Maintenance(t.Context(), []string{"weekly", "--check-only"}); err == nil {
 		t.Fatal("ignored invalid response")
 	}
 }
