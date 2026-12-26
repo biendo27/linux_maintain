@@ -8,6 +8,7 @@ import (
 
 	"github.com/biendo27/linux_maintain/internal/antigravity"
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/system"
 )
 
 type plan struct{ update, weekly, monthly, optimize, health, low bool }
@@ -88,18 +89,12 @@ func (p plan) preview(r api.Run) {
 		row("Maintenance", mole("optimize"))
 	}
 	if p.update {
-		system := tools("apt", "flatpak", "snap")
-		if system == "" {
-			system = "No supported package managers"
+		managers := tools("apt", "flatpak", "snap")
+		if managers == "" {
+			managers = "No supported package managers"
 		}
-		row("System", system)
-		apps := "Antigravity · scrcpy · Claude Code"
-		for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
-			if r.Due("app-"+name, 7) {
-				apps += " · " + name
-			}
-		}
-		row("Applications", apps)
+		row("System", managers)
+		row("Applications", "Antigravity · scrcpy · Claude Code · "+strings.Join(system.ExtraApps(), " · "))
 		dev := tools("mise", "npm", "pnpm", "yarn", "pipx", "dart")
 		if dev == "" {
 			dev = "No tools found"

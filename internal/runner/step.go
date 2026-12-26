@@ -202,12 +202,8 @@ func (r *Run) success(t task, detail, tail string, metrics api.Fields) bool {
 		detail = "Yarn Classic required"
 		info["reason"] = "yarn_modern"
 	}
-	if key := t.opts.Schedule; key != "" && status != "skipped" {
-		switch info["reason"] {
-		case "in_use", "state_changed", "check_only", "unknown_result":
-		default:
-			r.Done(key)
-		}
+	if key := t.opts.Schedule; key != "" && status == "ok" {
+		r.Done(key)
 	}
 	return r.Record(t.name, status, detail, metrics, info)
 }

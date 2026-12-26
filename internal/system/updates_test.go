@@ -38,15 +38,15 @@ func newStage(t *testing.T, tools ...string) *stageRun {
 	return &stageRun{home: home, mode: "auto", cmds: map[string]string{}, opts: map[string]api.Options{}, records: map[string]string{}, details: map[string]string{}, metrics: map[string]api.Fields{}, summary: api.Fields{}}
 }
 
-func (r *stageRun) Home() string                  { return r.home }
-func (r *stageRun) Root() string                  { return r.home }
-func (r *stageRun) Binary() string                { return filepath.Join(r.home, "maintain") }
-func (r *stageRun) Mode() string                  { return r.mode }
-func (r *stageRun) Due(key string, days int) bool { return days == 7 }
-func (r *stageRun) Heading(string)                {}
-func (r *stageRun) Begin(string)                  {}
-func (r *stageRun) Label(string, string)          {}
-func (r *stageRun) Detail(string, ...string)      {}
+func (r *stageRun) Home() string             { return r.home }
+func (r *stageRun) Root() string             { return r.home }
+func (r *stageRun) Binary() string           { return filepath.Join(r.home, "maintain") }
+func (r *stageRun) Mode() string             { return r.mode }
+func (r *stageRun) Due(string, int) bool     { return false }
+func (r *stageRun) Heading(string)           {}
+func (r *stageRun) Begin(string)             {}
+func (r *stageRun) Label(string, string)     {}
+func (r *stageRun) Detail(string, ...string) {}
 func (r *stageRun) Step(name string, cmd []string, seconds int, options ...api.Options) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -92,7 +92,7 @@ func TestPackages(t *testing.T) {
 	}
 }
 
-func TestDesktopOrderAndSchedule(t *testing.T) {
+func TestDesktopChecksEveryRunInOrder(t *testing.T) {
 	for _, sudo := range []bool{false, true} {
 		r := newStage(t, "claude")
 		Desktop(r, sudo, func(_ api.Run, allow bool) {
@@ -101,14 +101,14 @@ func TestDesktopOrderAndSchedule(t *testing.T) {
 			}
 			r.names = append(r.names, "callback")
 		})
-		if !slices.Equal(r.names[3:], []string{"App · orca-ide", "App · openscreen", "callback", "Claude Code update"}) {
+		if len(r.names) != 7 || !slices.Equal(r.names[3:], []string{"App · orca-ide", "App · openscreen", "callback", "Claude Code update"}) {
 			t.Fatal(r.names)
 		}
 		for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
 			label := "App · " + name
 			opts := r.opts[label]
 			check := !sudo || roots[name] == ""
-			if !opts.Classify || opts.Hidden != check || opts.Defer != check || strings.HasSuffix(r.cmds[label], "--check-only") != check || (opts.Schedule == "app-"+name) != (sudo || roots[name] == "") {
+			if !opts.Classify || opts.Hidden != check || opts.Defer != check || strings.HasSuffix(r.cmds[label], "--check-only") != check || opts.Schedule != "" {
 				t.Fatal(name, opts, r.cmds[label])
 			}
 		}

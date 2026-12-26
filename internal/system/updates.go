@@ -52,6 +52,11 @@ func Packages(r api.Run, sudo bool) {
 	}
 }
 
+// ExtraApps lists the release checks shared by Desktop and the dry-run preview.
+func ExtraApps() []string {
+	return []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"}
+}
+
 func extraApp(r api.Run, name string, sudo bool) {
 	label := "App · " + name
 	title := strings.ToUpper(name[:1]) + name[1:]
@@ -64,20 +69,13 @@ func extraApp(r api.Run, name string, sudo bool) {
 	if check {
 		cmd = append(cmd, "--check-only")
 	}
-	key := "app-" + name
-	if !sudo && roots[name] != "" {
-		key = ""
-	}
-	r.Step(label, cmd, 600, api.Options{Classify: true, Schedule: key, Defer: check, Hidden: check})
+	r.Step(label, cmd, 600, api.Options{Classify: true, Defer: check, Hidden: check})
 }
 
 func Desktop(r api.Run, sudo bool, antigravity func(api.Run, bool)) {
 	r.Heading("Desktop and command-line apps")
 	var checks, installs []string
-	for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
-		if !r.Due("app-"+name, 7) {
-			continue
-		}
+	for _, name := range ExtraApps() {
 		if roots[name] == "" {
 			checks = append(checks, name)
 		} else {
@@ -86,8 +84,6 @@ func Desktop(r api.Run, sudo bool, antigravity func(api.Run, bool)) {
 	}
 	if len(checks) > 0 {
 		r.Detail("Checking releases · " + strings.Join(checks, ", "))
-	} else if len(installs) == 0 {
-		r.Detail("Weekly app checks are not due.")
 	}
 	var wg sync.WaitGroup
 	for _, name := range checks {

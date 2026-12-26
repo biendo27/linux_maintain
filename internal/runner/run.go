@@ -96,7 +96,7 @@ func (r *Run) Renew() bool {
 }
 
 func (r *Run) Due(key string, days int) bool {
-	if r.mode == "full" || r.mode == "update" && strings.HasPrefix(key, "app-") {
+	if r.mode == "full" {
 		return true
 	}
 	r.mu.Lock()

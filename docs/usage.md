@@ -45,6 +45,8 @@ APT chooses its own colors in the live log and scrollback. Plain lines stay plai
 
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
-Weekly cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
+Every run of `maintain` or `update-all` in the default, `--update` or `--full` mode checks installed copies of Orca IDE, Openscreen, Ollama, Vicinae and Discord for new releases. Previous check dates do not delay these checks. Orca IDE and Openscreen can update automatically when closed, with sudo and a verified package. Ollama, Vicinae and Discord report available updates for manual installation.
+
+In the default mode, cleanup and optimization are due every 7 days. Cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
 
 State lives under `$XDG_STATE_HOME/update-all`, defaulting to `~/.local/state/update-all`. Both commands share one lock. The index retains 10 runs. Logs are private and redact common credentials, but review any output before sharing it. A normal update can use sudo, update registered AgentKit projects and refresh compatible Codex models. Use `--dry-run` first.

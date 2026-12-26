@@ -117,6 +117,45 @@ func TestModes(t *testing.T) {
 	}
 }
 
+func TestDryRunAppsWithRecentSchedule(t *testing.T) {
+	f := setup(t)
+	if err := os.MkdirAll(f.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	apps := []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"}
+	now := time.Now().Unix()
+	dates := map[string]any{"weekly": now, "monthly": now, "optimize": now}
+	for _, name := range apps {
+		dates["app-"+name] = now
+	}
+	if err := state.SaveSchedule(f.dir, dates); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(f.dir, "schedule.json")
+	before := read(t, path)
+	for _, mode := range []string{"auto", "update", "full", "check", "clean", "optimize"} {
+		t.Run(mode, func(t *testing.T) {
+			args := []string{"--dry-run"}
+			if mode != "auto" {
+				args = append(args, "--"+mode)
+			}
+			want := mode == "auto" || mode == "update" || mode == "full"
+			for run := 1; run <= 2; run++ {
+				out := f.invoke(t, 0, args...)
+				fields := strings.Fields(out)
+				for _, name := range apps {
+					if slices.Contains(fields, name) != want {
+						t.Errorf("run %d: want %s present=%t\n%s", run, name, want, out)
+					}
+				}
+				if read(t, path) != before {
+					t.Fatalf("run %d changed the schedule", run)
+				}
+			}
+		})
+	}
+}
+
 func TestInvalidFlags(t *testing.T) {
 	for _, args := range []string{"--history --update", "--check --clean", "--history -v", "--history --dry-run", "--history -y", "--history 0", "--history=bad", "--history -1", "--opt", "--clean=yes", "--full --update", "--not-a-flag"} {
 		if _, err := parse(strings.Fields(args)); err == nil {

@@ -39,7 +39,7 @@ func TestManualAndCheckOnly(t *testing.T) {
 			r.Label(name, "Orca IDE")
 		}
 		cmd := []string{"/usr/bin/printf", "Update available: 1.0.0 → 1.0.1\n%s\n", tc.result}
-		if r.Step(name, cmd, 5, api.Options{Hidden: true, Classify: true, Schedule: "app-" + tc.name}) || r.Status(name) != "notice" || r.steps[name]["reason"] != tc.reason || r.Due("app-"+tc.name, 7) != (tc.name != "discord") {
+		if r.Step(name, cmd, 5, api.Options{Hidden: true, Classify: true}) || r.Status(name) != "notice" || r.steps[name]["reason"] != tc.reason || len(r.dates) != 0 {
 			t.Fatal(r.steps, r.dates)
 		}
 	}
