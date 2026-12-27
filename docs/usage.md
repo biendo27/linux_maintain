@@ -46,7 +46,24 @@ APT chooses its own colors in the live log and scrollback. Plain lines stay plai
 
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
-Every run of `maintain` or `update-all` in the default, `--update` or `--full` mode checks installed copies of Orca IDE, Openscreen, Ollama, Vicinae and Discord for new releases. Previous check dates do not delay these checks. Orca IDE and Openscreen can update automatically when closed, with sudo and a verified package. Ollama, Vicinae and Discord report available updates for manual installation.
+### Application updates
+
+Each default, `--update` or `--full` run of `maintain` or `update-all` checks the six apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation. Close desktop apps before running the command. Apps in use are checked again on the next run.
+
+| Installed copy | Update behavior |
+|---|---|
+| Orca IDE, Openscreen and Antigravity Tools | Match the official GitHub release and verify its SHA-256. Antigravity Tools is separate from the CLI, IDE and Hub. |
+| Discord | Use the official stable amd64 Debian package over HTTPS. The CDN provides an MD5 transfer checksum, without an independent publisher signature. The installer can stop Discord and clear its caches. Keep Discord closed until installation finishes. |
+| Vicinae | Verify the AppImage SHA-256 and extract with `unsquashfs` from `squashfs-tools`. Replace the recognized bundle in `/usr/local/lib/vicinae` while keeping the launchers, including an existing `vicinae-node`. Close the background server too. |
+| Ollama | Verify the Linux release and any matching GPU add-ons with SHA-256. Requires `zstd`, `ss` and the standard systemd service. Downloads can total several GB. Skip active clients, loaded models and uncertain service states. Keep an inactive service stopped. Briefly stop an idle running service during replacement, then verify the server version. Model data remains outside the replaced files. |
+
+Vicinae can stay active after its window closes. Use `MAINTAIN_RESTART_VICINAE=1 maintain --update` to allow a brief restart of its standard user service for this run. This runs the usual updates too. The updater prepares the new bundle first, waits for the server and its processes to exit, then checks the new version and pings the restarted server. It leaves a stopped launcher stopped. Without the opt-in it skips an active launcher.
+
+For Debian packages, the updater checks ownership, hold status, package name, architecture and version, then simulates the APT transaction. It skips plans affecting other packages. Failed package transactions are reported without automatic retries or rollback.
+
+For Vicinae and Ollama, GNU `mv --exchange --no-copy` and a filesystem supporting atomic exchanges are required. The updater stages each verified release before replacing the installed files. If verification fails, it attempts to restore the previous files and service state. If restoration fails, the error identifies the retained backup directory. Unsupported layouts and missing verification data are reported for review. Only recognized installations are eligible.
+
+### Firmware and APT
 
 When `fwupdmgr` is installed, every run checks local firmware metadata, including `--clean`, `--optimize` and `--check`. History and dry runs skip the query. The summary reports available updates for manual review with `fwupdmgr get-updates`. The check never refreshes metadata or installs firmware.
 

@@ -130,7 +130,7 @@ func TestDryRunWithRecentSchedule(t *testing.T) {
 	if err := os.MkdirAll(f.dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	apps := []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"}
+	apps := []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen", "antigravity-tools"}
 	now := time.Now().Unix()
 	dates := map[string]any{"weekly": now, "monthly": now, "optimize": now}
 	for _, name := range apps {

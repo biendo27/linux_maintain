@@ -142,6 +142,9 @@ func (r *Run) perform(t task) bool {
 		}
 		if !retry {
 			message, info := failure(name, code, tail, t.limit)
+			if name == "App · discord" && strings.Contains(tail, "Manual update via https://discord.com/download ") {
+				message += " · https://discord.com/download"
+			}
 			metrics["code"] = code
 			return r.Record(name, "failed", message, metrics, info)
 		}

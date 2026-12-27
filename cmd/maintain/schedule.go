@@ -63,7 +63,8 @@ func tools(names ...string) string {
 }
 
 func (p plan) privileged() bool {
-	return (p.weekly || p.update) && (installed("apt") || installed("snap")) || p.update && (installed("scrcpy") || antigravity.SystemInstalled())
+	return (p.weekly || p.update) && (installed("apt") || installed("snap")) ||
+		p.update && (installed("scrcpy") || installed("ollama") || installed("vicinae") || antigravity.SystemInstalled())
 }
 func (p plan) preview(r api.Run) {
 	fmt.Printf("Maintain · dry run · %s · no changes\n", r.Mode())

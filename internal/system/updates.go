@@ -56,7 +56,7 @@ func Packages(r api.Run, sudo bool) {
 
 // ExtraApps lists the release checks shared by Desktop and the dry-run preview.
 func ExtraApps() []string {
-	return []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"}
+	return []string{"discord", "orca-ide", "openscreen", "antigravity-tools", "vicinae", "ollama"}
 }
 
 func extraApp(r api.Run, name string, sudo bool) {
@@ -64,38 +64,40 @@ func extraApp(r api.Run, name string, sudo bool) {
 	title := strings.ToUpper(name[:1]) + name[1:]
 	if name == "orca-ide" {
 		title = "Orca IDE"
+	} else if name == "antigravity-tools" {
+		title = "Antigravity Tools"
 	}
 	r.Label(label, title)
 	cmd := []string{r.Binary(), "__extra-app", name}
-	check := !sudo || roots[name] == ""
+	check := !sudo
 	if check {
 		cmd = append(cmd, "--check-only")
 	}
-	r.Step(label, cmd, 600, api.Options{Classify: true, Defer: check, Hidden: check})
+	limit := 600
+	if sudo && name == "ollama" {
+		limit = 5400
+	} else if sudo && name == "vicinae" {
+		limit = 900
+	}
+	r.Step(label, cmd, limit, api.Options{Classify: true, Defer: check, Hidden: check, NoRetry: sudo})
 }
 
 func Desktop(r api.Run, sudo bool, antigravity func(api.Run, bool)) {
 	r.Heading("Desktop and command-line apps")
-	var checks, installs []string
-	for _, name := range ExtraApps() {
-		if roots[name] == "" {
-			checks = append(checks, name)
-		} else {
-			installs = append(installs, name)
+	apps := ExtraApps()
+	if sudo {
+		// Only one installer may write at a time.
+		for _, name := range apps {
+			extraApp(r, name, true)
 		}
-	}
-	if len(checks) > 0 {
-		r.Detail("Checking releases · " + strings.Join(checks, ", "))
-	}
-	var wg sync.WaitGroup
-	for _, name := range checks {
-		wg.Add(1)
-		go func() { defer wg.Done(); extraApp(r, name, sudo) }()
-	}
-	wg.Wait()
-	// Serialize package writers after all independent queries.
-	for _, name := range installs {
-		extraApp(r, name, sudo)
+	} else {
+		r.Detail("Checking releases · " + strings.Join(apps, ", "))
+		var wg sync.WaitGroup
+		for _, name := range apps {
+			wg.Add(1)
+			go func() { defer wg.Done(); extraApp(r, name, false) }()
+		}
+		wg.Wait()
 	}
 	antigravity(r, sudo)
 	if st, err := os.Stat(filepath.Join(r.Home(), ".scrcpy/.git")); err == nil && st.IsDir() {

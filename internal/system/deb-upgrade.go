@@ -8,22 +8,78 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
 var shaDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-var aptInstall = regexp.MustCompile(`(?m)^Inst (\S+)`)
+var aptChanges = regexp.MustCompile(`(?m)^(Inst|Conf|Remv|Purg) (\S+)`)
 
-func (a app) running() bool {
-	entries, _ := filepath.Glob(filepath.Join(a.proc, "[0-9]*", "exe"))
-	for _, entry := range entries {
-		if exe, err := os.Readlink(entry); err == nil && strings.HasPrefix(exe, a.root+"/") {
-			return true
+func aptOnlyUpgrade(plan, name string) bool {
+	install := 0
+	for _, row := range aptChanges.FindAllStringSubmatch(plan, -1) {
+		if row[2] != name || (row[1] != "Inst" && row[1] != "Conf") {
+			return false
+		}
+		if row[1] == "Inst" {
+			install++
 		}
 	}
-	return false
+	return install == 1
+}
+
+func (a app) processVisible() bool {
+	init, err := os.ReadFile(filepath.Join(a.proc, "1/comm"))
+	if err != nil || strings.TrimSpace(string(init)) != "systemd" {
+		return false
+	}
+	mounts, err := os.ReadFile(filepath.Join(a.proc, "mounts"))
+	return err == nil && !strings.Contains(string(mounts), "hidepid=")
+}
+
+// Check comm even when exe is inaccessible across users. Linux normally
+// truncates comm to 15 bytes. Discord's postinst uses a substring match.
+func (a app) desktopIdle() bool {
+	if !a.processVisible() {
+		return false
+	}
+	entries, err := os.ReadDir(a.proc)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if _, err := strconv.Atoi(entry.Name()); err != nil {
+			continue
+		}
+		dir := filepath.Join(a.proc, entry.Name())
+		name, err := os.ReadFile(filepath.Join(dir, "comm"))
+		if err != nil {
+			if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
+				continue // exited during the scan
+			}
+			return false
+		}
+		comm := strings.ToLower(strings.TrimSpace(string(name)))
+		if comm == a.name || comm == a.name[:min(15, len(a.name))] ||
+			(a.name == "discord" && strings.Contains(comm, "discord")) ||
+			(a.name == "vicinae" && strings.HasPrefix(comm, "vicinae-")) {
+			return false
+		}
+		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
+		exe = strings.TrimSuffix(exe, " (deleted)")
+		if a.name == "antigravity-tools" {
+			// Its parent directory is shared with unrelated binaries.
+			if exe == filepath.Join(a.root, a.name) {
+				return false
+			}
+		} else if strings.HasPrefix(exe, a.root+"/") ||
+			(a.name == "discord" && strings.Contains(exe, "/.config/discord/")) {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyDigest(path, digest string) error {
@@ -44,23 +100,18 @@ func verifyDigest(path, digest string) error {
 
 func (a app) upgrade(local installed, latest string, assets []asset, check bool) error {
 	filename := "Openscreen-Linux-" + latest + ".deb"
-	if a.name == "orca-ide" {
+	if a.name == "antigravity-tools" {
+		filename = "Antigravity.Tools_" + latest + "_" + local.arch + ".deb"
+	} else if a.name == "orca-ide" {
 		filename = "orca-ide_" + latest + "_" + local.arch + ".deb"
 	}
-	url := "https://github.com/" + repos[a.name] + "/releases/download/v" + latest + "/" + filename
-	digest := ""
-	for _, item := range assets {
-		if item.URL == url {
-			digest = item.Digest
-			break
-		}
-	}
-	if !shaDigest.MatchString(digest) {
+	item, ok := a.releaseAsset(latest, assets, filename)
+	if !ok {
 		fmt.Fprintln(a.out, "Skipped (no matching .deb with upstream SHA-256)")
 		return nil
 	}
-	if a.running() {
-		fmt.Fprintln(a.out, "Skipped (app running)")
+	if !a.desktopIdle() {
+		fmt.Fprintln(a.out, "Skipped (app running or process visibility limited)")
 		return nil
 	}
 	if check {
@@ -68,12 +119,19 @@ func (a app) upgrade(local installed, latest string, assets []asset, check bool)
 		return nil
 	}
 	path := filepath.Join(a.work, filename)
-	if err := a.fetch(url, path, "1000000000", "240"); err != nil {
+	if err := a.fetch(item.URL, path, "1000000000", "240"); err != nil {
 		return err
 	}
-	if err := verifyDigest(path, digest); err != nil {
+	if err := verifyDigest(path, item.Digest); err != nil {
 		return err
 	}
+	if err := a.checkDeb(path, local, latest); err != nil {
+		return err
+	}
+	return a.install(path, local, latest)
+}
+
+func (a app) checkDeb(path string, local installed, latest string) error {
 	fields, err := a.output("dpkg-deb", "--show", "--showformat=${Package}|${Version}|${Architecture}", path)
 	if err != nil {
 		return err
@@ -81,7 +139,7 @@ func (a app) upgrade(local installed, latest string, assets []asset, check bool)
 	if fields != a.name+"|"+latest+"|"+local.arch {
 		return errors.New("Unexpected package, version or architecture")
 	}
-	return a.install(path, local, latest)
+	return nil
 }
 
 func (a app) install(path string, local installed, latest string) error {
@@ -103,7 +161,7 @@ func (a app) install(path string, local installed, latest string) error {
 	if err != nil {
 		return err
 	}
-	if changes := aptInstall.FindAllStringSubmatch(simulation, -1); len(changes) != 1 || changes[0][1] != a.name {
+	if !aptOnlyUpgrade(simulation, a.name) {
 		fmt.Fprintln(a.out, "Skipped (APT would change other packages or skip upgrade)")
 		return nil
 	}
@@ -111,7 +169,7 @@ func (a app) install(path string, local installed, latest string) error {
 	if err != nil {
 		return err
 	}
-	if current != local || a.running() {
+	if current != local || !a.desktopIdle() {
 		fmt.Fprintln(a.out, "Skipped (app running or package state changed)")
 		return nil
 	}

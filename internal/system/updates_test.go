@@ -141,13 +141,16 @@ func TestDesktopChecksEveryRunInOrder(t *testing.T) {
 			}
 			r.names = append(r.names, "callback")
 		})
-		if len(r.names) != 7 || !slices.Equal(r.names[3:], []string{"App · orca-ide", "App · openscreen", "callback", "Claude Code update"}) {
+		if len(r.names) != 8 || !slices.Equal(r.names[6:], []string{"callback", "Claude Code update"}) {
 			t.Fatal(r.names)
 		}
-		for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
+		for i, name := range []string{"discord", "orca-ide", "openscreen", "antigravity-tools", "vicinae", "ollama"} {
 			label := "App · " + name
 			opts := r.opts[label]
-			check := !sudo || roots[name] == ""
+			if sudo && r.names[i] != label || opts.NoRetry != sudo {
+				t.Fatal(r.names, opts)
+			}
+			check := !sudo
 			if !opts.Classify || opts.Hidden != check || opts.Defer != check || strings.HasSuffix(r.cmds[label], "--check-only") != check || opts.Schedule != "" {
 				t.Fatal(name, opts, r.cmds[label])
 			}

@@ -14,15 +14,28 @@ import (
 	"time"
 )
 
-var repos = map[string]string{"orca-ide": "stablyai/orca", "openscreen": "getopenscreen/openscreen", "ollama": "ollama/ollama", "vicinae": "vicinaehq/vicinae"}
-var roots = map[string]string{"orca-ide": "/opt/Orca", "openscreen": "/opt/Openscreen"}
+var repos = map[string]string{
+	"antigravity-tools": "lbjlaq/Antigravity-Manager",
+	"orca-ide":          "stablyai/orca",
+	"openscreen":        "getopenscreen/openscreen",
+	"ollama":            "ollama/ollama",
+	"vicinae":           "vicinaehq/vicinae",
+}
+var roots = map[string]string{
+	"antigravity-tools": "/usr/bin",
+	"orca-ide":          "/opt/Orca",
+	"openscreen":        "/opt/Openscreen",
+	"discord":           "/usr/share/discord",
+	"ollama":            "/usr/local/lib/ollama",
+	"vicinae":           "/usr/local/lib/vicinae",
+}
 
 const releaseNumber = `[0-9]+\.[0-9]+\.[0-9]+`
 
 var stable = regexp.MustCompile("^" + releaseNumber + "$")
 var localNumber = regexp.MustCompile(`(?i)\bversion (?:is )?v?(` + releaseNumber + `)(?:\s|$)`)
 var discordURL = regexp.MustCompile(`^https://stable\.dl2\.discordapp\.net/distro/app/stable/linux/x64/(` + releaseNumber + `)/Discord\.deb$`)
-var curl = []string{"curl", "-q", "-fsSL", "--proto", "=https", "--connect-timeout", "10"}
+var curl = []string{"curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "10"}
 
 type app struct {
 	ctx                         context.Context
@@ -58,7 +71,16 @@ func ExtraApp(ctx context.Context, args []string) error {
 	if name == "" {
 		return errors.New("missing app name")
 	}
-	work, err := os.MkdirTemp("", "update-extra-")
+	// GPU bundles can be several GiB. Keep them off the /tmp RAM disk.
+	var parent string
+	if name == "ollama" && !check {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		parent = home
+	}
+	work, err := os.MkdirTemp(parent, ".update-extra-")
 	if err != nil {
 		return err
 	}
@@ -132,14 +154,22 @@ func (a app) installed() (installed, error) {
 	return installed{}, nil
 }
 
+func (a app) prefix() string   { return filepath.Dir(filepath.Dir(a.root)) }
+func (a app) launcher() string { return filepath.Join(a.prefix(), "bin", a.name) }
+
 func (a app) local() (installed, error) {
 	if a.name != "ollama" && a.name != "vicinae" {
 		return a.installed()
 	}
-	path := filepath.Join("/usr/local/bin", a.name)
+	path := a.launcher()
 	if !file(path) {
 		return installed{}, nil
 	}
+	version, err := a.binaryVersion(path)
+	return installed{version: version}, err
+}
+
+func (a app) binaryVersion(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 	defer cancel()
 	a.ctx = ctx
@@ -153,19 +183,20 @@ func (a app) local() (installed, error) {
 		data, err = a.command(path, "version").Output()
 	}
 	if err != nil {
-		return installed{}, toolError(path, err)
+		return "", toolError(path, err)
 	}
 	hit := localNumber.FindSubmatch(data)
 	if hit == nil {
-		return installed{}, errors.New("Cannot determine installed version")
+		return "", errors.New("Cannot determine installed version")
 	}
-	return installed{version: string(hit[1])}, nil
+	return string(hit[1]), nil
 }
 
 func (a app) latest() (string, []asset, error) {
 	if a.name == "discord" {
-		url, err := a.output(append(curl, "-I", "--max-time", "30", "-o", "/dev/null", "-w", "%{url_effective}",
-			"https://discord.com/api/download?platform=linux&format=deb")...)
+		url, err := a.output("curl", "-q", "-fsS", "--proto", "=https", "--connect-timeout", "10",
+			"-I", "--max-time", "30", "-o", "/dev/null", "-w", "%{redirect_url}",
+			"https://discord.com/api/downloads/distributions/app/installers/latest?arch=x64&channel=stable&platform=linux&format=deb")
 		if err != nil {
 			return "", nil, err
 		}
@@ -203,7 +234,7 @@ func (a app) update(check bool) error {
 		fmt.Fprintln(a.out, "No eligible installation")
 		return nil
 	}
-	if a.root != "" {
+	if a.name != "ollama" && a.name != "vicinae" {
 		binary := filepath.Join(a.root, a.name)
 		resolved, _ := filepath.EvalSymlinks(binary)
 		owner := ""
@@ -235,16 +266,15 @@ func (a app) update(check bool) error {
 		return errors.New("Invalid version comparison")
 	}
 	fmt.Fprintf(a.out, "Update available: %s → %s\n", local.version, latest)
-	switch {
-	case a.name == "discord":
-		fmt.Fprintln(a.out, "Manual update via https://discord.com/download (installer may stop Discord)")
-	case a.root == "":
-		fmt.Fprintf(a.out, "Manual update via https://github.com/%s/releases/latest\n", repos[a.name])
+	switch a.name {
+	case "discord":
+		return a.upgradeDiscord(local, latest, check)
+	case "ollama", "vicinae":
+		return a.upgradeBundle(local, latest, assets, check)
 	default:
 		if assets == nil {
 			return errors.New("Missing release assets")
 		}
 		return a.upgrade(local, latest, assets, check)
 	}
-	return nil
 }
