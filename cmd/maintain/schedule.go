@@ -8,6 +8,8 @@ import (
 
 	"github.com/biendo27/linux_maintain/internal/antigravity"
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/state"
+	"github.com/biendo27/linux_maintain/internal/storage"
 	"github.com/biendo27/linux_maintain/internal/system"
 )
 
@@ -80,6 +82,13 @@ func (p plan) preview(r api.Run) {
 			row("Cleanup", "mo clean --dry-run · mo clean only after typing yes")
 		}
 		row("Storage", "APT autoclean · npm verify · pnpm and uv prune · local inventory")
+		if r.Mode() == "clean" {
+			for _, line := range storage.Scan(r, state.Directory(r.Home()), true).Lines() {
+				fmt.Println("  " + line)
+			}
+		} else {
+			row("Storage review", "Run maintain --clean --dry-run for estimates and optional items")
+		}
 	} else if r.Mode() == "auto" {
 		row("Storage", "Weekly maintenance not due")
 	}
@@ -128,6 +137,10 @@ func (p plan) maintain(r api.Run, sudo bool) {
 		before, _, err := disks(r.Home())
 		if p.low {
 			r.Detail("Below 10% free space. Running cache maintenance now.", "notice")
+		}
+		reviewStorage(r, sudo)
+		if r.Context().Err() != nil {
+			return
 		}
 		cleanMole(r)
 		cmd := []string{r.Binary(), "__maintenance", "weekly"}

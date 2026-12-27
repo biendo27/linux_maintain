@@ -99,6 +99,15 @@ func sameSDKChanges(versions [2]string, pairs [][2]string) bool {
 }
 func (r *Run) checks() []string {
 	var rows []string
+	if n, ok := r.summary["free_space_change_bytes"].(int64); ok {
+		line := fmt.Sprintf("Free space change during cleanup · %+.1f MiB", float64(n)/(1<<20))
+		if stats, ok := r.summary["storage"].(map[string]any); ok {
+			if plan, ok := stats["planned_bytes"].(int64); ok {
+				line = fmt.Sprintf("Storage · %.1f MiB planned · %+.1f MiB free space change overall", float64(plan)/(1<<20), float64(n)/(1<<20))
+			}
+		}
+		rows = append(rows, line)
+	}
 	if info, ok := r.summary["mise"].(miseReport); ok {
 		if !info.Complete {
 			rows = append(rows, "mise · could not verify all versions")
@@ -141,9 +150,6 @@ func (r *Run) checks() []string {
 	}
 	if r.summary["reboot_requested"] == false {
 		rows = append(rows, "No reboot requested")
-	}
-	if n, ok := r.summary["free_space_change_bytes"].(int64); ok {
-		rows = append(rows, fmt.Sprintf("Free space change during cleanup · %+.1f MiB", float64(n)/(1<<20)))
 	}
 	return rows
 }

@@ -13,7 +13,7 @@ Update software, maintain caches when due, and check system health.
 
   --full          Run all maintenance and updates regardless of schedule
   --update        Update software including Mole, then verify the results
-  --clean         Run cache maintenance and preview optional Mole cleanup now
+  --clean         Run cache maintenance and review optional cleanup now
   --optimize      Run Mole optimization now
   --check         Check local tools, services, shell, firmware and reboot status
   --history [N]   Browse the last 10 runs, starting at run N (1 = latest)
@@ -22,6 +22,7 @@ Update software, maintain caches when due, and check system health.
   -y, --yes       Accepted for update-all compatibility
   -h, --help      Show this help
 
+Use --clean --dry-run to inspect storage without deleting files.
 Every run checks local firmware metadata if fwupdmgr is installed.
 History and dry runs skip this check. Firmware installation is always manual.
 Press v to switch views, PgUp/PgDn to browse the live log and End to follow it.

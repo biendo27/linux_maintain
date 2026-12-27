@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
 	assets "github.com/biendo27/linux_maintain"
@@ -83,11 +82,7 @@ func command(ctx context.Context, binary string, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		base = filepath.Join(home, ".local/state")
-	}
-	dir := filepath.Join(base, "update-all")
+	dir := state.Directory(home)
 	if o.mode == "history" {
 		return ui.History(dir, o.index)
 	}

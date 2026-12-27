@@ -33,7 +33,8 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 | `maintain` | Update installed tools, perform due tasks and check health. |
 | `maintain --full` | Ignore the schedule and run all stages. |
 | `maintain --update` | Run updates and health checks. |
-| `maintain --clean` | Preview optional Mole cleanup and run weekly maintenance now. |
+| `maintain --clean --dry-run` | Inspect disk usage, estimates and optional items without making changes. |
+| `maintain --clean` | Run weekly maintenance now and choose any optional removals. |
 | `maintain --optimize` | Run Mole optimization now. |
 | `maintain --check` | Check tools, services, shell, firmware and reboot status. Record the result. |
 | `maintain --history [N]` | Read retained runs. Number 1 is the latest. |
@@ -51,7 +52,23 @@ When `fwupdmgr` is installed, every run checks local firmware metadata, includin
 
 After each successful APT upgrade, `apt-get --simulate autoremove` counts unused dependencies and `apt list '?obsolete'` lists installed packages without a current source. The review never removes packages. See the APT review step in `maintain --history` for counts and up to 20 package names. Older monthly timestamps are ignored.
 
-In the default mode, cleanup and optimization are due every 7 days. Cleanup also runs if free space falls below 10%. Each cleanup counts installed mise versions that are inactive in your home directory. Individual projects may still need them. The mise update compares global versions before and after the upgrade to report changes.
+## Storage review
+
+Run `maintain --clean --dry-run` to see current sizes and potential savings without sudo, cleanup or history writes. Other previews show the plan. In the default mode, cleanup and optimization are due every 7 days when you launch the command. Cleanup also runs if free space falls below 10%. The installer does not create a background timer.
+
+The weekly review separates three groups.
+
+* **Automatic.** Only recognized, single-link HTTP cache entries at least 7 days old in the standard Chrome, Claude, Antigravity and Antigravity IDE cache directories qualify for the new automatic cleanup. It skips linked paths, active apps and uncertain process checks. A custom cache or configuration root or a Mole whitelist disables these direct deletions. Standard tool-managed maintenance such as APT autoclean, npm cache verification, pnpm and uv pruning still has its own rules.
+* **Optional.** Enter individual numbers separated by commas, check the selected names, then type `yes` to confirm permanent removal. Press Enter to skip. Invalid input, a non-interactive session and `-y` cannot authorize removal. Each operation rechecks its target before acting. Skipping these items still permits automatic cache maintenance.
+* **Report only.** Usage includes models, Codex runtimes, Aube tool versions, browser binaries and application data. Possible duplicate installations and leftover profiles are hints based on installed packages, known aliases and common executable paths. Custom installations can be missed. No profile, model or runtime is removed by this review.
+
+The optional list can include disabled Snap revisions with an active counterpart, older Debian kernel images with matching flavour headers and obsolete Orca installers that are no longer pending. Removing a Snap revision discards its revision data and rollback option. Kernel checks retain the running image and two newest releases of the same flavour. Held packages and mismatched headers are excluded. APT must simulate exactly the selected package set before dpkg can remove it. Shared headers are preserved.
+
+For the default user Flatpak repository, a Linux build with cgo and a compatible `libostree-1.so.1` can measure objects unreachable from current references. A user repository without deployed applications, runtimes or static deltas can offer native pruning. This also expires stale repository temporary data. The command locks the repository and checks the preview again before pruning. Unverified repository usage is excluded from savings. The system repository is never pruned by this action.
+
+The storage estimate covers automatic HTTP cache entries and selected actions. The overall free-space change includes other maintenance, shared data and concurrent disk activity. The counters can differ. The review saves measurements in `storage.json` next to the command history. Growth of at least 512 MiB and 50%, or at least 2 GiB, triggers a notice compared with the last scan. Use `maintain --history` for the per-item log. A dry run leaves the comparison point unchanged.
+
+Each cleanup counts installed mise versions that are inactive in your home directory. Individual projects may still need them. The mise update compares global versions before and after the upgrade to report changes.
 
 Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
 

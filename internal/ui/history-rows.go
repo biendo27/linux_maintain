@@ -55,6 +55,15 @@ func summary(groups ...group) string {
 
 func (r run) details(e entry, hasResult bool) string {
 	var parts []string
+	if e.name == "Storage review" {
+		storage, _ := r.fields["storage"].(fields)
+		if planned, ok := integer(storage["planned_bytes"]); ok {
+			parts = append(parts, fmt.Sprintf("%.1f MiB planned", float64(planned)/(1<<20)))
+		}
+		if delta, ok := integer(r.fields["free_space_change_bytes"]); ok {
+			parts = append(parts, fmt.Sprintf("%+.1f MiB free space change overall", float64(delta)/(1<<20)))
+		}
+	}
 	if !hasResult {
 		for _, count := range [][2]string{
 			{"devices_with_updates", "devices with firmware updates"},

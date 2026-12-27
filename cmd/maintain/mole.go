@@ -83,6 +83,10 @@ func whitelist(home string) ([]byte, error) {
 // Read one canonical line after restoring the terminal. Poll so an interrupt
 // can cancel the prompt without leaving a goroutine reading subsequent keys.
 func confirm(ctx context.Context) bool {
+	return strings.EqualFold(inputLine(ctx), "yes")
+}
+
+func inputLine(ctx context.Context) string {
 	poll := []unix.PollFd{{Fd: 0, Events: unix.POLLIN}}
 	for ctx.Err() == nil {
 		n, err := unix.Poll(poll, 100)
@@ -90,7 +94,7 @@ func confirm(ctx context.Context) bool {
 			continue
 		}
 		if err != nil {
-			return false
+			return ""
 		}
 		if n == 0 {
 			continue
@@ -98,11 +102,14 @@ func confirm(ctx context.Context) bool {
 		var line [4096]byte
 		n, err = unix.Read(0, line[:])
 		if err != nil || n == 0 {
-			return false
+			return ""
 		}
-		return line[n-1] == '\n' && strings.EqualFold(strings.TrimSpace(string(line[:n])), "yes")
+		if line[n-1] != '\n' {
+			return ""
+		}
+		return strings.TrimSpace(string(line[:n]))
 	}
-	return false
+	return ""
 }
 
 func cleanMole(r api.Run) {
