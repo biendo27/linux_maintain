@@ -8,9 +8,12 @@ import (
 
 	"github.com/biendo27/linux_maintain/internal/antigravity"
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/state"
+	"github.com/biendo27/linux_maintain/internal/storage"
+	"github.com/biendo27/linux_maintain/internal/system"
 )
 
-type plan struct{ update, weekly, monthly, optimize, health, low bool }
+type plan struct{ update, weekly, optimize, health, firmware, low bool }
 
 func schedule(r api.Run, low bool) plan {
 	mode := r.Mode()
@@ -18,9 +21,10 @@ func schedule(r api.Run, low bool) plan {
 	return plan{
 		update:   auto || mode == "update",
 		weekly:   mode == "clean" || auto && (low || r.Due("weekly", 7)),
-		monthly:  auto && r.Due("monthly", 30),
 		optimize: mode == "optimize" || auto && r.Due("optimize", 7),
-		health:   auto || mode == "check" || mode == "update", low: low,
+		health:   auto || mode == "check" || mode == "update",
+		firmware: installed("fwupdmgr"),
+		low:      low,
 	}
 }
 func disks(home string) (int64, bool, error) {
@@ -59,7 +63,8 @@ func tools(names ...string) string {
 }
 
 func (p plan) privileged() bool {
-	return (p.weekly || p.update) && (installed("apt") || installed("snap")) || p.update && (installed("scrcpy") || antigravity.SystemInstalled())
+	return (p.weekly || p.update) && (installed("apt") || installed("snap")) ||
+		p.update && (installed("scrcpy") || installed("ollama") || installed("vicinae") || antigravity.SystemInstalled())
 }
 func (p plan) preview(r api.Run) {
 	fmt.Printf("Maintain · dry run · %s · no changes\n", r.Mode())
@@ -78,28 +83,29 @@ func (p plan) preview(r api.Run) {
 			row("Cleanup", "mo clean --dry-run · mo clean only after typing yes")
 		}
 		row("Storage", "APT autoclean · npm verify · pnpm and uv prune · local inventory")
+		if r.Mode() == "clean" {
+			for _, line := range storage.Scan(r, state.Directory(r.Home()), true).Lines() {
+				fmt.Println("  " + line)
+			}
+		} else {
+			row("Storage review", "Run maintain --clean --dry-run for estimates and optional items")
+		}
 	} else if r.Mode() == "auto" {
 		row("Storage", "Weekly maintenance not due")
-	}
-	if p.monthly {
-		row("Inventory", "Firmware · APT orphan and manual package review")
 	}
 	if p.optimize {
 		row("Maintenance", mole("optimize"))
 	}
 	if p.update {
-		system := tools("apt", "flatpak", "snap")
-		if system == "" {
-			system = "No supported package managers"
+		managers := tools("apt", "flatpak", "snap")
+		if managers == "" {
+			managers = "No supported package managers"
 		}
-		row("System", system)
-		apps := "Antigravity · scrcpy · Claude Code"
-		for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
-			if r.Due("app-"+name, 7) {
-				apps += " · " + name
-			}
+		row("System", managers)
+		if installed("apt") {
+			row("APT review", "After upgrade succeeds · unused dependencies and packages without a source")
 		}
-		row("Applications", apps)
+		row("Applications", "Antigravity · scrcpy · Claude Code · "+strings.Join(system.ExtraApps(), " · "))
 		dev := tools("mise", "npm", "pnpm", "yarn", "pipx", "dart")
 		if dev == "" {
 			dev = "No tools found"
@@ -116,6 +122,9 @@ func (p plan) preview(r api.Run) {
 			row("Antigravity", "Shared CLI · IDE · Hub · chat and MCP paths")
 		}
 	}
+	if p.firmware {
+		row("Firmware", "Check local metadata for updates · report only")
+	}
 	fmt.Println("  Only installed tools run. No sudo, updates, cleanup or history writes in dry run.")
 }
 
@@ -130,6 +139,10 @@ func (p plan) maintain(r api.Run, sudo bool) {
 		if p.low {
 			r.Detail("Below 10% free space. Running cache maintenance now.", "notice")
 		}
+		reviewStorage(r, sudo)
+		if r.Context().Err() != nil {
+			return
+		}
 		cleanMole(r)
 		cmd := []string{r.Binary(), "__maintenance", "weekly"}
 		if !sudo {
@@ -142,9 +155,6 @@ func (p plan) maintain(r api.Run, sudo bool) {
 		if after, _, e := disks(r.Home()); err == nil && e == nil {
 			r.Summary("free_space_change_bytes", after-before)
 		}
-	}
-	if p.monthly && r.Context().Err() == nil {
-		r.Step("Monthly inventory", []string{r.Binary(), "__maintenance", "monthly"}, 300, api.Options{NoRetry: true, Schedule: "monthly"})
 	}
 	if p.optimize && r.Context().Err() == nil {
 		r.Heading("Maintenance")

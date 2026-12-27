@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -27,7 +28,7 @@ func TestTTYChild(t *testing.T) {
 		fmt.Println("history exit", History(os.Getenv("MAINTAIN_UI_TEST_STATE"), 0))
 		return
 	}
-	if mode == "colors" {
+	if mode == "colors" || mode == "apt-colors" {
 		if err := os.Unsetenv("NO_COLOR"); err != nil {
 			t.Fatal(err)
 		}
@@ -46,6 +47,23 @@ func TestTTYChild(t *testing.T) {
 		if _, err := io.ReadFull(control, buf[:]); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "apt-colors" || mode == "apt-plain" {
+		fmt.Println("APT ready")
+		advance()
+		stream := NewStream(d, "APT upgrade")
+		io.WriteString(stream, "(Reading database ... 5%\r(Reading database ... 100%\r"+
+			"(Reading database ... 123 files and directories currently installed.)\r\n"+
+			"\x1b[32m  demo\x1b[0m\r\nUnpacking demo (2) over (1) ...\r\n")
+		for i := 0; i < 30; i++ {
+			fmt.Fprintf(stream, "row-%02d\r\n", i)
+		}
+		stream.Close()
+		fmt.Println("Batch ready")
+		advance()
+		d.Close()
+		fmt.Println("Finished")
+		return
 	}
 	if mode == "colors" || mode == "plain" {
 		for i := 0; i < 66; i++ {
@@ -273,6 +291,43 @@ func TestTTYScrollColors(t *testing.T) {
 			check("\x1b[F", "Live log", "newest")
 			s.control.WriteString("2")
 			s.expect(leave)
+			s.finish()
+		})
+	}
+}
+
+func TestTTYAPTUpgrade(t *testing.T) {
+	sgr := regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+	for _, mode := range []string{"apt-colors", "apt-plain"} {
+		t.Run(mode, func(t *testing.T) {
+			s := startSession(t, mode, "")
+			check := func(view, body string) {
+				t.Helper()
+				plain := Plain(body)
+				if strings.Count(plain, "(Reading database ... 123 files and directories currently installed.)") != 1 ||
+					strings.Count(plain, "Unpacking demo (2) over (1) ...") != 1 ||
+					(view != "live" && strings.Count(plain, "(Reading database") != 1) {
+					t.Fatalf("%s: unexpected APT rows %q", view, body)
+				}
+				if !strings.Contains(body, "│  Unpacking demo") ||
+					(mode == "apt-colors" && !strings.Contains(body, "│  \x1b[32m  demo\x1b[0m")) ||
+					(mode == "apt-plain" && sgr.MatchString(body)) {
+					t.Fatalf("%s: unexpected APT color %q", view, body)
+				}
+			}
+			s.expect("APT ready")
+			s.master.WriteString("v")
+			s.expect("━━ Live log")
+			s.control.WriteString("1")
+			check("live", s.expect("Batch ready"))
+			for _, key := range []string{"\x1b[5~", "\x1b[H"} {
+				s.master.WriteString(key)
+				s.expect("End live")
+				check(key, s.expect("row-15"))
+			}
+			s.control.WriteString("2")
+			s.expect(leave)
+			check("replay", s.expect("Finished"))
 			s.finish()
 		})
 	}

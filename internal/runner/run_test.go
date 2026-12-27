@@ -232,3 +232,22 @@ func TestHistoryRetentionAndPrivacy(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+func TestPackageProgressLog(t *testing.T) {
+	r := start(t)
+	data := "Get:1 source\nGet:1 source\n(Reading database ... 5%\r(Reading database ... 100%\r(Reading database ... 123 files and directories currently installed.)\r\nUnpacking demo ...\nW: repeat\nW: repeat\npassword=secret-value\n"
+	if !r.Step("APT upgrade", []string{"/usr/bin/printf", "%s", data}, 5, api.Options{NoRetry: true}) {
+		t.Fatal(r.details)
+	}
+	path := filepath.Join(r.dir, "logs", r.logs.ID, "1.log")
+	live := r.finish(t, 0)
+	saved := read(t, path)
+	for _, text := range []string{live, saved} {
+		if strings.Count(text, "Reading database") != 1 || strings.Count(text, "Get:1 source") != 1 || strings.Count(text, "W: repeat") != 2 || !strings.Contains(text, "Unpacking demo") || strings.ContainsAny(text, "\x1b\r") {
+			t.Errorf("unstable output: %q", text)
+		}
+	}
+	if !strings.Contains(saved, "password=[redacted]") || strings.Contains(saved, "secret-value") {
+		t.Fatal("log redaction regressed")
+	}
+}

@@ -29,30 +29,30 @@ func TestProcessOutputAndTimeout(t *testing.T) {
 	dir := t.TempDir()
 	var out bytes.Buffer
 	cmd := []string{"/bin/sh", "-c", `printf 'Việt Nam\n'; printf 'error\n' >&2;exit 23`}
-	code, tail := execute(t.Context(), cmd, dir, 5, &out)
+	code, tail := execute(t.Context(), cmd, api.Options{Dir: dir}, 5, &out)
 	if code != 23 || tail != "Việt Nam\nerror\n" || tail != out.String() {
 		t.Fatal(code, tail, out.String())
 	}
-	if code, _ := execute(t.Context(), []string{filepath.Join(dir, "missing")}, dir, 5, io.Discard); code != 127 {
+	if code, _ := execute(t.Context(), []string{filepath.Join(dir, "missing")}, api.Options{Dir: dir}, 5, io.Discard); code != 127 {
 		t.Fatal(code)
 	}
-	if code, _ := execute(t.Context(), []string{"/bin/sleep", "10"}, dir, 1, io.Discard); code != 124 {
+	if code, _ := execute(t.Context(), []string{"/bin/sleep", "10"}, api.Options{Dir: dir}, 1, io.Discard); code != 124 {
 		t.Fatal(code)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if code, _ := execute(ctx, cmd, dir, 5, io.Discard); code != 130 {
+	if code, _ := execute(ctx, cmd, api.Options{Dir: dir}, 5, io.Discard); code != 130 {
 		t.Fatal(code)
 	}
 }
 
-// Run the real command selector with both standard streams attached to a PTY.
+// Run the output selector with both standard streams attached to a PTY.
 // A regular cache prune must still receive a pipe.
 func TestMisePTY(t *testing.T) {
 	if dir := os.Getenv("RUNNER_TEST_PTY"); dir != "" {
 		for _, action := range []string{"upgrade", "cache"} {
 			var output bytes.Buffer
-			code, tail := execute(t.Context(), []string{filepath.Join(dir, "mise"), action}, dir, 5, &output)
+			code, tail := execute(t.Context(), []string{filepath.Join(dir, "mise"), action}, api.Options{Dir: dir, TerminalOutput: action == "upgrade"}, 5, &output)
 			if code != 1 || tail != output.String() || !strings.Contains(tail, "node 20 → 22\n") || !strings.Contains(tail, "Temporary failure in name resolution") {
 				t.Fatal(code, tail, output.String())
 			}
@@ -83,7 +83,7 @@ exit 1`)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestMisePTY$")
-	cmd.Env = append(os.Environ(), "RUNNER_TEST_PTY="+dir, "MISE_TELEMETRY=0", "GORACE=atexit_sleep_ms=0")
+	cmd.Env = append(os.Environ(), "RUNNER_TEST_PTY="+dir, "TERM=xterm-256color", "MISE_TELEMETRY=0", "GORACE=atexit_sleep_ms=0")
 	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestProbeAndTail(t *testing.T) {
 	}
 	var out bytes.Buffer
 	script := fmt.Sprintf("printf 'start%%0%ddend' 0", maxTail+200)
-	code, tail := execute(t.Context(), []string{"/bin/sh", "-c", script}, dir, 5, &out)
+	code, tail := execute(t.Context(), []string{"/bin/sh", "-c", script}, api.Options{Dir: dir}, 5, &out)
 	if code != 0 || len(tail) != maxTail || !strings.HasSuffix(out.String(), tail) || !strings.HasPrefix(out.String(), "start") {
 		t.Fatal(code, len(tail), out.Len())
 	}
@@ -140,7 +140,7 @@ echo finished`)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	sink := &cancelOnReady{cancel: cancel}
-	code, tail := execute(ctx, []string{wrapper, child}, dir, 10, sink)
+	code, tail := execute(ctx, []string{wrapper, child}, api.Options{Dir: dir}, 10, sink)
 	if code != 130 {
 		t.Fatal(code, tail)
 	}

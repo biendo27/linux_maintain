@@ -31,6 +31,14 @@ func orca(t *testing.T, output *bytes.Buffer) app {
 	t.Setenv("FIXTURE", work)
 	a := app{t.Context(), "orca-ide", work, filepath.Join(work, "bin"), filepath.Join(work, "Orca"), filepath.Join(work, "proc"), output}
 	executable(t, a.root, a.name, "exit 1")
+	if err := os.MkdirAll(filepath.Join(a.proc, "1"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{"1/comm": "systemd\n", "mounts": "proc /proc proc rw 0 0\n"} {
+		if err := os.WriteFile(filepath.Join(a.proc, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	executable(t, a.bin, "dpkg-query", `
 if [ "$1" = -S ];then echo "orca-ide: $2"
 elif [ -f "$FIXTURE/install" ];then echo "ii |2.0.0|amd64"
@@ -84,10 +92,12 @@ func TestLocalUpgradeGuards(t *testing.T) {
 		{"held", "dpkg-query", `echo 'hi |1.0.0|amd64'`, "Skipped (package held)\nNo eligible installation", false},
 		{"unrecognized", "dpkg-query", `echo 'ii |1.0.0|amd64'`, "unrecognized installation", false},
 		{"check", "", "", "Check only (matching .deb and SHA-256 published)", false},
-		{"running", "", "", "Skipped (app running)", false},
+		{"running", "", "", "Skipped (app running or process visibility limited)", false},
 		{"digest", "", "", "Release SHA-256 mismatch", true},
 		{"arch", "dpkg-deb", `echo 'orca-ide|2.0.0|arm64'`, "Unexpected package", true},
 		{"extra", "apt-get", `printf 'Inst orca-ide\nInst other\n'`, "APT would change other packages", false},
+		{"configure", "apt-get", `printf 'Inst orca-ide\nConf other\n'`, "APT would change other packages", false},
+		{"remove", "apt-get", `printf 'Inst orca-ide\nRemv other\n'`, "APT would change other packages", false},
 		{"none", "apt-get", `exit 0`, "APT would change other packages", false},
 		{"changed", "apt-get", `echo 'Inst orca-ide'
 echo '#!/bin/sh
@@ -104,6 +114,9 @@ echo "ii |1.1.0|amd64"' > "$FIXTURE/bin/dpkg-query"`, "package state changed", f
 			if tc.name == "running" {
 				dir := filepath.Join(a.proc, "42")
 				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "comm"), []byte("helper"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Symlink(filepath.Join(a.root, a.name), filepath.Join(dir, "exe")); err != nil {
@@ -131,20 +144,6 @@ echo "ii |1.1.0|amd64"' > "$FIXTURE/bin/dpkg-query"`, "package state changed", f
 	}
 }
 
-func TestDiscordOnlyReportsTrustedRedirect(t *testing.T) {
-	var out bytes.Buffer
-	a := orca(t, &out)
-	a.name, a.root = "discord", ""
-	executable(t, a.bin, "curl", "echo https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/2.0.0/Discord.deb")
-	if err := a.update(false); err != nil || !strings.Contains(out.String(), "Manual update via https://discord.com/download") {
-		t.Fatal(err, out.String())
-	}
-	executable(t, a.bin, "curl", "echo https://example.org/Discord.deb")
-	if err := a.update(true); err == nil {
-		t.Fatal("accepted unrelated redirect")
-	}
-}
-
 func TestInstallCancellationAllowsSudoToStop(t *testing.T) {
 	var out bytes.Buffer
 	a := orca(t, &out)
@@ -169,5 +168,48 @@ while :; do sleep 0.05; done`)
 	cancel()
 	if err := <-done; err == nil || !file(filepath.Join(a.work, "stopped")) {
 		t.Fatalf("missing graceful stop, error %v", err)
+	}
+}
+
+func TestExtraAppRejectsAntigravityTools(t *testing.T) {
+	if repos["antigravity-tools"] != "" || roots["antigravity-tools"] != "" {
+		t.Fatal("unexpected updater registration")
+	}
+	if err := ExtraApp(t.Context(), []string{"antigravity-tools", "--check-only"}); err == nil || !strings.Contains(err.Error(), "unexpected app argument") {
+		t.Fatal("unexpected helper result", err)
+	}
+}
+
+func TestDesktopIdle(t *testing.T) {
+	for _, tc := range []struct {
+		app, comm, exe string
+		idle           bool
+	}{
+		{"vicinae", "vicinae-server", "", false},
+		{"vicinae", "node", "/usr/local/lib/vicinae/usr/bin/node", false},
+		{"discord", "DiscordCanary", "", false},
+		{"openscreen", "Openscreen", "", false},
+		{"orca-ide", "Orca-IDE", "", false},
+		{"orca-ide", "orca", "/usr/bin/orca", true},
+	} {
+		t.Run(tc.app+"-"+tc.comm, func(t *testing.T) {
+			a := orca(t, &bytes.Buffer{})
+			a.name, a.root = tc.app, roots[tc.app]
+			dir := filepath.Join(a.proc, "42")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "comm"), []byte(tc.comm+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.exe != "" {
+				if err := os.Symlink(tc.exe, filepath.Join(dir, "exe")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if a.desktopIdle() != tc.idle {
+				t.Fatalf("want idle=%v", tc.idle)
+			}
+		})
 	}
 }

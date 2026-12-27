@@ -16,16 +16,29 @@ var (
 )
 
 type stream struct {
-	d                          *Display
-	native, flat, colors, open bool
-	rail, utfTail, pending     string
-	row                        strings.Builder
+	d                      *Display
+	native, colors, open   bool
+	saved                  io.Writer
+	rows                   commandRows
+	showing, active        string
+	rail, utfTail, pending string
+	row                    strings.Builder
 }
 
 func NewStream(d *Display, name string) io.WriteCloser {
+	return NewLoggedStream(d, name, nil)
+}
+
+// NewLoggedStream shares the committed rows between live output and the
+// private log. The runner separately keeps the raw tail for classification.
+func NewLoggedStream(d *Display, name string, saved io.Writer) io.WriteCloser {
 	enabled := colorEnabled()
-	return &stream{d: d, colors: enabled, rail: paint("│", "task", enabled) + "  ", flat: name == "Flatpak",
-		native: name == "mise tools" && term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))}
+	rows := commandRows{name: name}
+	return &stream{
+		d: d, colors: enabled, rail: paint("│", "task", enabled && !rows.apt()) + "  ",
+		rows: rows, saved: saved,
+		native: name == "mise tools" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd())),
+	}
 }
 
 func (s *stream) Write(p []byte) (int, error) {
@@ -53,37 +66,26 @@ func (s *stream) Close() error {
 }
 
 func (s *stream) render(text string, final bool) {
+	if !s.native {
+		text = s.pending + text
+		s.pending = ""
+		// A split CRLF terminates a real row, even if it ends in a percent.
+		if !final && strings.HasSuffix(text, "\r") {
+			text = text[:len(text)-1]
+			s.pending = "\r"
+		}
+		s.renderRows(text, final)
+		return
+	}
+	if s.saved != nil && text != "" {
+		io.WriteString(s.saved, text)
+	}
 	text = s.pending + text
 	s.pending = ""
 	var out strings.Builder
 	for {
 		line, rest, newline := strings.Cut(text, "\n")
-		if s.flat {
-			s.row.WriteString(line)
-			if newline || final {
-				row := s.row.String()
-				s.row.Reset()
-				plain := strings.TrimSpace(Plain(row))
-				if flatProgress.MatchString(plain) {
-					s.d.progress(plain)
-				} else {
-					s.d.progress("")
-					s.command(&out, row, true)
-					if out.Len() > 0 {
-						io.WriteString(s.d, out.String())
-						out.Reset()
-					}
-				}
-			}
-		} else if s.native {
-			s.terminal(&out, line, newline, final)
-		} else {
-			if !newline && !final && strings.HasSuffix(line, "\r") {
-				s.pending = "\r"
-				line = strings.TrimSuffix(line, "\r")
-			}
-			s.command(&out, line, newline || final)
-		}
+		s.terminal(&out, line, newline, final)
 		if !newline {
 			break
 		}
@@ -91,29 +93,6 @@ func (s *stream) render(text string, final bool) {
 	}
 	if out.Len() > 0 {
 		io.WriteString(s.d, out.String())
-	}
-	if final && s.flat {
-		s.d.progress("")
-	}
-}
-
-func (s *stream) command(out *strings.Builder, line string, end bool) {
-	if end {
-		line = strings.TrimSuffix(line, "\r")
-	}
-	if line != "" {
-		if !s.open {
-			out.WriteString(s.rail)
-			if s.colors {
-				line = highlight(line)
-			}
-			s.open = true
-		}
-		out.WriteString(line)
-	}
-	if end && s.open {
-		out.WriteByte('\n')
-		s.open = false
 	}
 }
 
@@ -161,4 +140,136 @@ func (s *stream) terminal(out *strings.Builder, line string, newline, final bool
 		out.WriteByte('\n')
 		s.open = false
 	}
+}
+
+// APT can start a color on one line and emit the reset on a line of its
+// own. Keep that state even when the row filter discards the empty line.
+// End each visible row in the default style so the rail and UI stay neutral.
+func (s *stream) aptLine(line string, end bool) string {
+	if !s.colors {
+		return Plain(line)
+	}
+	line = clean(line)
+	prefix := s.active
+	s.active = styleAfter(prefix, line)
+	if !s.open {
+		line = prefix + line
+	}
+	if end && s.active != "" {
+		line += sgrReset
+	}
+	return line
+}
+
+func (s *stream) command(out *strings.Builder, line string, end bool) {
+	if line != "" {
+		if !s.open {
+			out.WriteString(s.rail)
+			if s.colors && !s.rows.apt() {
+				line = highlight(line)
+			}
+			s.open = true
+		}
+		out.WriteString(line)
+	}
+	if end && s.open {
+		out.WriteByte('\n')
+		s.open = false
+	}
+}
+
+// Keep unframed messages streaming for other commands. Only wait for
+// text that may be a redraw, or needs a complete row for progress filtering.
+func (s *stream) bufferRow(part string) bool {
+	if s.open || s.row.Len()+len(part) > 16<<10 {
+		return false
+	}
+	if s.rows.apt() || s.rows.name == "Flatpak" || s.row.Len() > 0 {
+		return true
+	}
+	part = strings.TrimSpace(part)
+	return part == "" || part[0] == '(' || part[0] == '\x1b' || part[0] >= '0' && part[0] <= '9'
+}
+
+// A progress frame is drawn outside the log and transcript. Clear the
+// previous frame before writing any stable rows, then draw the latest.
+func (s *stream) flush(out *strings.Builder) {
+	if out.Len() > 0 {
+		if s.showing != "" {
+			s.d.progress("")
+			s.showing = ""
+		}
+		io.WriteString(s.d, out.String())
+		out.Reset()
+	}
+	// Only the serialized package stages own the live progress line.
+	if s.d.tty && (s.rows.apt() || s.rows.name == "Flatpak") && s.showing != s.rows.progress {
+		s.d.progress(s.rows.progress)
+		s.showing = s.rows.progress
+	}
+}
+
+func (s *stream) renderRows(text string, final bool) {
+	var out, saved strings.Builder
+	emit := func(line string, end bool) {
+		if s.saved != nil {
+			saved.WriteString(line)
+			if end {
+				saved.WriteByte('\n')
+			}
+		}
+		s.command(&out, line, end)
+	}
+	for len(text) > 0 || final && (s.row.Len() > 0 || s.open) {
+		i := strings.IndexAny(text, "\r\n")
+		var line string
+		overwrite := false
+		if i < 0 {
+			line, text = text, ""
+		} else {
+			line, text = text[:i], text[i:]
+			overwrite = text[0] == '\r' && !strings.HasPrefix(text, "\r\n")
+			text = strings.TrimPrefix(strings.TrimPrefix(text, "\r"), "\n")
+		}
+		if i < 0 && !final && s.bufferRow(line) {
+			s.row.WriteString(line)
+			break
+		}
+		if s.row.Len() > 0 {
+			s.row.WriteString(line)
+			line = s.row.String()
+			s.row.Reset()
+		}
+		previous := s.rows.progress
+		end := i >= 0 || final
+		if s.rows.apt() {
+			line = s.aptLine(line, end)
+		}
+		if !s.open && end && !s.rows.keep(line, overwrite) {
+			// Flatpak uses complete lines for each stage of its progress.
+			if s.rows.name == "Flatpak" {
+				s.flush(&out)
+			}
+			continue
+		}
+		if previous != "" && s.rows.name == "Flatpak" && !s.d.tty {
+			s.command(&out, previous, true)
+		}
+		if !end {
+			s.rows.progress, s.rows.lastFetch = "", ""
+		}
+		emit(line, end)
+	}
+	if final && s.rows.progress != "" {
+		if s.rows.name != "Flatpak" {
+			emit(s.rows.progress, true)
+		} else if !s.d.tty {
+			s.command(&out, s.rows.progress, true)
+		}
+		s.rows.progress = ""
+	}
+	if saved.Len() > 0 {
+		io.WriteString(s.saved, saved.String())
+	}
+	s.flush(&out)
 }

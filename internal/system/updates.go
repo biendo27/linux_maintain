@@ -28,13 +28,16 @@ func Packages(r api.Run, sudo bool) {
 		} else if r.Step("APT update", []string{
 			"sudo", "-n", "apt-get", "-o", "APT::Update::Error-Mode=any",
 			"-o", "Acquire::https::Timeout=30", "-o", "Acquire::http::Timeout=30", "update",
-		}, 600) {
+		}, 600, api.Options{TerminalOutput: true}) {
 			// Let APT retry downloads. Never replay an interrupted dpkg transaction.
-			r.Step("APT upgrade", []string{
+			if r.Step("APT upgrade", []string{
 				"sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt",
-				"-o", "Dpkg::Options::=--force-confold", "-o", "Acquire::Retries=3",
+				// The live log owns the screen. Disable APT's pinned footer only.
+				"-o", "Dpkg::Progress-Fancy=0", "-o", "Dpkg::Options::=--force-confold", "-o", "Acquire::Retries=3",
 				"-o", "Acquire::https::Timeout=45", "-o", "Acquire::http::Timeout=45", "upgrade", "-y",
-			}, 7200, api.Options{NoRetry: true})
+			}, 7200, api.Options{NoRetry: true, TerminalOutput: true}) {
+				reviewAPT(r)
+			}
 		} else {
 			r.Record("APT upgrade", "skipped", "index refresh failed")
 		}
@@ -51,6 +54,11 @@ func Packages(r api.Run, sudo bool) {
 	}
 }
 
+// ExtraApps lists the release checks shared by Desktop and the dry-run preview.
+func ExtraApps() []string {
+	return []string{"discord", "orca-ide", "openscreen", "vicinae", "ollama"}
+}
+
 func extraApp(r api.Run, name string, sudo bool) {
 	label := "App · " + name
 	title := strings.ToUpper(name[:1]) + name[1:]
@@ -59,44 +67,35 @@ func extraApp(r api.Run, name string, sudo bool) {
 	}
 	r.Label(label, title)
 	cmd := []string{r.Binary(), "__extra-app", name}
-	check := !sudo || roots[name] == ""
+	check := !sudo
 	if check {
 		cmd = append(cmd, "--check-only")
 	}
-	key := "app-" + name
-	if !sudo && roots[name] != "" {
-		key = ""
+	limit := 600
+	if sudo && name == "ollama" {
+		limit = 5400
+	} else if sudo && name == "vicinae" {
+		limit = 900
 	}
-	r.Step(label, cmd, 600, api.Options{Classify: true, Schedule: key, Defer: check, Hidden: check})
+	r.Step(label, cmd, limit, api.Options{Classify: true, Defer: check, Hidden: check, NoRetry: sudo})
 }
 
 func Desktop(r api.Run, sudo bool, antigravity func(api.Run, bool)) {
 	r.Heading("Desktop and command-line apps")
-	var checks, installs []string
-	for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
-		if !r.Due("app-"+name, 7) {
-			continue
+	apps := ExtraApps()
+	if sudo {
+		// Only one installer may write at a time.
+		for _, name := range apps {
+			extraApp(r, name, true)
 		}
-		if roots[name] == "" {
-			checks = append(checks, name)
-		} else {
-			installs = append(installs, name)
+	} else {
+		r.Detail("Checking releases · " + strings.Join(apps, ", "))
+		var wg sync.WaitGroup
+		for _, name := range apps {
+			wg.Add(1)
+			go func() { defer wg.Done(); extraApp(r, name, false) }()
 		}
-	}
-	if len(checks) > 0 {
-		r.Detail("Checking releases · " + strings.Join(checks, ", "))
-	} else if len(installs) == 0 {
-		r.Detail("Weekly app checks are not due.")
-	}
-	var wg sync.WaitGroup
-	for _, name := range checks {
-		wg.Add(1)
-		go func() { defer wg.Done(); extraApp(r, name, sudo) }()
-	}
-	wg.Wait()
-	// Serialize package writers after all independent queries.
-	for _, name := range installs {
-		extraApp(r, name, sudo)
+		wg.Wait()
 	}
 	antigravity(r, sudo)
 	if st, err := os.Stat(filepath.Join(r.Home(), ".scrcpy/.git")); err == nil && st.IsDir() {
@@ -120,7 +119,7 @@ func Runtimes(r api.Run, before *Snapshot) {
 		if r.Mode() != "update" {
 			cmd = append(cmd, "--prune")
 		}
-		if r.Step("mise tools", cmd, 2400) && r.Mode() != "update" {
+		if r.Step("mise tools", cmd, 2400, api.Options{TerminalOutput: true}) && r.Mode() != "update" {
 			r.Step("mise cache", []string{"mise", "cache", "prune"}, 180, api.Options{NoRetry: true})
 		}
 		if before.router == "active" {

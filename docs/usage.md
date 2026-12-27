@@ -33,16 +33,60 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 | `maintain` | Update installed tools, perform due tasks and check health. |
 | `maintain --full` | Ignore the schedule and run all stages. |
 | `maintain --update` | Run updates and health checks. |
-| `maintain --clean` | Preview optional Mole cleanup and run weekly maintenance now. |
+| `maintain --clean --dry-run` | Inspect disk usage, estimates and optional items without making changes. |
+| `maintain --clean` | Run weekly maintenance now and choose any optional removals. |
 | `maintain --optimize` | Run Mole optimization now. |
-| `maintain --check` | Check tools, services, shell and reboot status. Record the result. |
+| `maintain --check` | Check tools, services, shell, firmware and reboot status. Record the result. |
 | `maintain --history [N]` | Read retained runs. Number 1 is the latest. |
 | `maintain --dry-run` | Show the plan without authentication, updates or state writes. |
 
 The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views. Scroll with ↑, ↓, PgUp or PgDn. The page keeps its colors and stays in place while new output arrives. Home jumps to the start and End resumes live output.
 
+APT chooses its own colors in the live log and scrollback. Plain lines stay plain. Set `NO_COLOR` to disable color. APT runs with terminal output and disconnected input. The live log handles progress in place and disables APT's pinned footer. Scrollback and `--history` show the final database count and collapse consecutive identical fetch lines. Repeated warnings and errors stay visible. Saved logs contain plain text, and the history viewer leaves their contents unchanged.
+
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
-Weekly cleanup also runs if free space falls below 10%. Monthly inventory is due every 30 days. Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
+### Application updates
+
+Each default, `--update` or `--full` run of `maintain` or `update-all` checks the five apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation. Close desktop apps before running the command. Apps in use are checked again on the next run.
+
+| Installed copy | Update behavior |
+|---|---|
+| Orca IDE and Openscreen | Match the official GitHub release and verify its SHA-256. |
+| Discord | Use the official stable amd64 Debian package over HTTPS. The CDN provides an MD5 transfer checksum, without an independent publisher signature. The installer can stop Discord and clear its caches. Keep Discord closed until installation finishes. |
+| Vicinae | Verify the AppImage SHA-256 and extract with `unsquashfs` from `squashfs-tools`. Replace the recognized bundle in `/usr/local/lib/vicinae` while keeping the launchers, including an existing `vicinae-node`. Close the background server too. |
+| Ollama | Verify the Linux release and any matching GPU add-ons with SHA-256. Requires `zstd`, `ss` and the standard systemd service. Downloads can total several GB. Skip active clients, loaded models and uncertain service states. Keep an inactive service stopped. Briefly stop an idle running service during replacement, then verify the server version. Model data remains outside the replaced files. |
+
+Vicinae can stay active after its window closes. Use `MAINTAIN_RESTART_VICINAE=1 maintain --update` to allow a brief restart of its standard user service for this run. This runs the usual updates too. The updater prepares the new bundle first, waits for the server and its processes to exit, then checks the new version and pings the restarted server. It leaves a stopped launcher stopped. Without the opt-in it skips an active launcher.
+
+For Debian packages, the updater checks ownership, hold status, package name, architecture and version, then simulates the APT transaction. It skips plans affecting other packages. Failed package transactions are reported without automatic retries or rollback.
+
+For Vicinae and Ollama, GNU `mv --exchange --no-copy` and a filesystem supporting atomic exchanges are required. The updater stages each verified release before replacing the installed files. If verification fails, it attempts to restore the previous files and service state. If restoration fails, the error identifies the retained backup directory. Unsupported layouts and missing verification data are reported for review. Only recognized installations are eligible.
+
+### Firmware and APT
+
+When `fwupdmgr` is installed, every run checks local firmware metadata, including `--clean`, `--optimize` and `--check`. History and dry runs skip the query. The summary reports available updates for manual review with `fwupdmgr get-updates`. The check never refreshes metadata or installs firmware.
+
+After each successful APT upgrade, `apt-get --simulate autoremove` counts unused dependencies and `apt list '?obsolete'` lists installed packages without a current source. The review never removes packages. See the APT review step in `maintain --history` for counts and up to 20 package names. Older monthly timestamps are ignored.
+
+## Storage review
+
+Run `maintain --clean --dry-run` to see current sizes and potential savings without sudo, cleanup or history writes. Other previews show the plan. In the default mode, cleanup and optimization are due every 7 days when you launch the command. Cleanup also runs if free space falls below 10%. The installer does not create a background timer.
+
+The weekly review separates three groups.
+
+* **Automatic.** Only recognized, single-link HTTP cache entries at least 7 days old in the standard Chrome, Claude, Antigravity and Antigravity IDE cache directories qualify for the new automatic cleanup. It skips linked paths, active apps and uncertain process checks. A custom cache or configuration root or a Mole whitelist disables these direct deletions. Standard tool-managed maintenance such as APT autoclean, npm cache verification, pnpm and uv pruning still has its own rules.
+* **Optional.** Enter individual numbers separated by commas, check the selected names, then type `yes` to confirm permanent removal. Press Enter to skip. Invalid input, a non-interactive session and `-y` cannot authorize removal. Each operation rechecks its target before acting. Skipping these items still permits automatic cache maintenance.
+* **Report only.** Usage includes models, Codex runtimes, Aube tool versions, browser binaries and application data. Possible duplicate installations and leftover profiles are hints based on installed packages, known aliases and common executable paths. Custom installations can be missed. No profile, model or runtime is removed by this review.
+
+The optional list can include disabled Snap revisions with an active counterpart, older Debian kernel images with matching flavour headers and obsolete Orca installers that are no longer pending. Removing a Snap revision discards its revision data and rollback option. Kernel checks retain the running image and two newest releases of the same flavour. Held packages and mismatched headers are excluded. APT must simulate exactly the selected package set before dpkg can remove it. Shared headers are preserved.
+
+For the default user Flatpak repository, a Linux build with cgo and a compatible `libostree-1.so.1` can measure objects unreachable from current references. A user repository without deployed applications, runtimes or static deltas can offer native pruning. This also expires stale repository temporary data. The command locks the repository and checks the preview again before pruning. Unverified repository usage is excluded from savings. The system repository is never pruned by this action.
+
+The storage estimate covers automatic HTTP cache entries and selected actions. The overall free-space change includes other maintenance, shared data and concurrent disk activity. The counters can differ. The review saves measurements in `storage.json` next to the command history. Growth of at least 512 MiB and 50%, or at least 2 GiB, triggers a notice compared with the last scan. Use `maintain --history` for the per-item log. A dry run leaves the comparison point unchanged.
+
+Each cleanup counts installed mise versions that are inactive in your home directory. Individual projects may still need them. The mise update compares global versions before and after the upgrade to report changes.
+
+Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
 
 State lives under `$XDG_STATE_HOME/update-all`, defaulting to `~/.local/state/update-all`. Both commands share one lock. The index retains 10 runs. Logs are private and redact common credentials, but review any output before sharing it. A normal update can use sudo, update registered AgentKit projects and refresh compatible Codex models. Use `--dry-run` first.

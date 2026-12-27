@@ -9,15 +9,21 @@ import (
 )
 
 var appResults = map[string][3]string{
-	"No eligible installation":                                  {"skipped", "not_installed", "no eligible installation"},
-	"Skipped (package held)":                                    {"skipped", "held", "package held by APT"},
-	"Skipped (unrecognized installation)":                       {"skipped", "unknown_install", "unrecognized installation"},
-	"Skipped (unsupported Discord architecture)":                {"skipped", "unsupported_arch", "unsupported architecture"},
-	"Skipped (app running)":                                     {"notice", "in_use", "close the app before updating"},
-	"Skipped (app running or package state changed)":            {"notice", "state_changed", "app or package state changed"},
-	"Skipped (no matching .deb with upstream SHA-256)":          {"skipped", "no_digest", "no matching .deb with a published SHA-256"},
-	"Skipped (APT would change other packages or skip upgrade)": {"skipped", "apt_plan", "APT could not upgrade just this package"},
-	"Check only (matching .deb and SHA-256 published)":          {"notice", "check_only", "checked only, installation needs sudo"},
+	"Skipped (Vicinae app running or process visibility limited)": {"notice", "in_use", "quit Vicinae, or allow a service restart with MAINTAIN_RESTART_VICINAE=1"},
+	"No eligible installation":                                    {"skipped", "not_installed", "no eligible installation"},
+	"Skipped (package held)":                                      {"skipped", "held", "package held by APT"},
+	"Skipped (unrecognized installation)":                         {"skipped", "unknown_install", "unrecognized installation"},
+	"Skipped (unsupported Discord architecture)":                  {"skipped", "unsupported_arch", "unsupported architecture"},
+	"Skipped (app running)":                                       {"notice", "in_use", "close the app before updating"},
+	"Skipped (app running or process visibility limited)":         {"notice", "in_use", "close the app and check process visibility"},
+	"Skipped (Ollama in use)":                                     {"notice", "in_use", "Ollama has active clients or models"},
+	"Skipped (installation or service state changed)":             {"notice", "state_changed", "app or service state changed"},
+	"Skipped (app running or package state changed)":              {"notice", "state_changed", "app or package state changed"},
+	"Skipped (no matching .deb with upstream SHA-256)":            {"skipped", "no_digest", "no matching .deb with a published SHA-256"},
+	"Skipped (APT would change other packages or skip upgrade)":   {"skipped", "apt_plan", "APT could not upgrade just this package"},
+	"Check only (matching .deb and SHA-256 published)":            {"notice", "check_only", "checked only, installation needs sudo"},
+	"Check only (official Discord .deb available)":                {"notice", "check_only", "checked only, installation needs sudo"},
+	"Check only (matching bundle and SHA-256 published)":          {"notice", "check_only", "checked only, installation needs sudo"},
 }
 var available = regexp.MustCompile(`(?m)^Update available: ([0-9.]+) → ([0-9.]+)$`)
 
@@ -70,8 +76,8 @@ var errorsByType = [][3]string{
 	{"certificate", `certificate verify failed|SSL certificate problem`, "certificate verification failed"},
 }
 
-var componentError = regexp.MustCompile(`(?m)^(Flatpak|Snap|Snap retention|Docker|APT autoclean|npm cache verify|pnpm store prune|uv cache prune|mise inventory|Firmware|APT orphan review|APT manual review): (failed \(exit -?\d+\)|unavailable or invalid response)(.*)$`)
-var toolError = regexp.MustCompile(`(?m)^(?:orca-ide|openscreen|ollama|vicinae|discord): (apt-get|curl|dpkg-deb|dpkg-query|sudo) failed \(exit (-?\d{1,3})\)$`)
+var componentError = regexp.MustCompile(`(?m)^(Flatpak|Snap|Snap retention|Docker|APT autoclean|npm cache verify|pnpm store prune|uv cache prune|mise inventory): (failed \(exit -?\d+\)|unavailable or invalid response)(.*)$`)
+var toolError = regexp.MustCompile(`(?m)^(?:orca-ide|openscreen|ollama|vicinae|discord): (apt-get|curl|dpkg-deb|dpkg-query|sudo|unsquashfs|zstd|ss|systemctl) failed \(exit (-?\d{1,3})\)$`)
 var hint = regexp.MustCompile(`(?i)^(E:|sudo:|curl:|dpkg:)|\berror\b|denied|cannot|failed`)
 
 func failure(name string, code int, tail string, limit int) (string, api.Fields) {
@@ -83,7 +89,7 @@ func failure(name string, code int, tail string, limit int) (string, api.Fields)
 	case 130:
 		return "run cancelled before completion", api.Fields{"reason": "interrupted"}
 	}
-	if name == "Weekly maintenance" || name == "Monthly inventory" {
+	if name == "Weekly maintenance" {
 		var failed, parts []string
 		for _, row := range componentError.FindAllStringSubmatch(tail, -1) {
 			parts = append(parts, row[1])

@@ -110,6 +110,7 @@ func (m *inventory) weekly(check, noSudo, mole bool) {
 			m.clean(args[0], label, args...)
 		}
 	}
+	m.step("mise", "mise inventory", m.mise)
 }
 
 func Maintenance(ctx context.Context, args []string) error {
@@ -120,8 +121,7 @@ func Maintenance(ctx context.Context, args []string) error {
 		}
 		return err
 	}
-	var period string
-	var check, noSudo, mole bool
+	var weekly, check, noSudo, mole bool
 	for _, arg := range args {
 		switch arg {
 		case "--check-only":
@@ -130,11 +130,11 @@ func Maintenance(ctx context.Context, args []string) error {
 			noSudo = true
 		case "--mole-cleaned":
 			mole = true
-		case "weekly", "monthly":
-			if period != "" {
+		case "weekly":
+			if weekly {
 				return errors.New("multiple maintenance periods")
 			}
-			period = arg
+			weekly = true
 		default:
 			return fmt.Errorf("unexpected maintenance argument %q", arg)
 		}
@@ -144,17 +144,10 @@ func Maintenance(ctx context.Context, args []string) error {
 		return err
 	}
 	m := inventory{ctx: ctx, home: home, environment: maintenanceEnv(), out: os.Stdout, diagnostics: os.Stderr}
-	switch period {
-	case "monthly":
-		m.step("fwupdmgr", "Firmware", m.firmware)
-		m.step("apt-get", "APT orphan review", m.orphans)
-		m.step("apt-mark", "APT manual review", m.manual)
-	case "weekly":
-		m.weekly(check, noSudo, mole)
-	default:
+	if !weekly {
 		return errors.New("missing maintenance period")
 	}
-	m.step("mise", "mise inventory", m.mise)
+	m.weekly(check, noSudo, mole)
 	if m.failed {
 		return errors.New("maintenance failed")
 	}

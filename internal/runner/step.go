@@ -60,15 +60,15 @@ func (r *Run) capture(t task) (int, string) {
 	r.mu.Unlock()
 	var sink io.Writer = logWriter{r, n}
 	if !t.opts.Hidden {
-		stream := ui.NewStream(r.display, t.name)
+		stream := ui.NewLoggedStream(r.display, t.name, sink)
 		defer stream.Close()
-		sink = io.MultiWriter(sink, stream)
+		sink = stream
 	}
 	var preview bytes.Buffer
 	if t.name == "Mole preview" {
 		sink = io.MultiWriter(sink, &preview)
 	}
-	code, tail := execute(r.ctx, t.args, t.opts.Dir, t.limit, sink)
+	code, tail := execute(r.ctx, t.args, t.opts, t.limit, sink)
 	tail = ui.Plain(tail)
 	if strings.HasPrefix(t.name, "Mole ") {
 		r.mu.Lock()
@@ -142,6 +142,9 @@ func (r *Run) perform(t task) bool {
 		}
 		if !retry {
 			message, info := failure(name, code, tail, t.limit)
+			if name == "App · discord" && strings.Contains(tail, "Manual update via https://discord.com/download ") {
+				message += " · https://discord.com/download"
+			}
 			metrics["code"] = code
 			return r.Record(name, "failed", message, metrics, info)
 		}
@@ -202,12 +205,8 @@ func (r *Run) success(t task, detail, tail string, metrics api.Fields) bool {
 		detail = "Yarn Classic required"
 		info["reason"] = "yarn_modern"
 	}
-	if key := t.opts.Schedule; key != "" && status != "skipped" {
-		switch info["reason"] {
-		case "in_use", "state_changed", "check_only", "unknown_result":
-		default:
-			r.Done(key)
-		}
+	if key := t.opts.Schedule; key != "" && status == "ok" {
+		r.Done(key)
 	}
 	return r.Record(t.name, status, detail, metrics, info)
 }

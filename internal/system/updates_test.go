@@ -38,15 +38,15 @@ func newStage(t *testing.T, tools ...string) *stageRun {
 	return &stageRun{home: home, mode: "auto", cmds: map[string]string{}, opts: map[string]api.Options{}, records: map[string]string{}, details: map[string]string{}, metrics: map[string]api.Fields{}, summary: api.Fields{}}
 }
 
-func (r *stageRun) Home() string                  { return r.home }
-func (r *stageRun) Root() string                  { return r.home }
-func (r *stageRun) Binary() string                { return filepath.Join(r.home, "maintain") }
-func (r *stageRun) Mode() string                  { return r.mode }
-func (r *stageRun) Due(key string, days int) bool { return days == 7 }
-func (r *stageRun) Heading(string)                {}
-func (r *stageRun) Begin(string)                  {}
-func (r *stageRun) Label(string, string)          {}
-func (r *stageRun) Detail(string, ...string)      {}
+func (r *stageRun) Home() string             { return r.home }
+func (r *stageRun) Root() string             { return r.home }
+func (r *stageRun) Binary() string           { return filepath.Join(r.home, "maintain") }
+func (r *stageRun) Mode() string             { return r.mode }
+func (r *stageRun) Due(string, int) bool     { return false }
+func (r *stageRun) Heading(string)           {}
+func (r *stageRun) Begin(string)             {}
+func (r *stageRun) Label(string, string)     {}
+func (r *stageRun) Detail(string, ...string) {}
 func (r *stageRun) Step(name string, cmd []string, seconds int, options ...api.Options) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -73,6 +73,23 @@ func (r *stageRun) Probe(cmd []string, _ int, env ...string) (string, bool) { re
 
 func TestPackages(t *testing.T) {
 	r := newStage(t, "apt", "snap", "flatpak")
+	var queries []string
+	r.probe = func(cmd, env []string) (string, bool) {
+		if !slices.Contains(env, "LC_ALL=C.UTF-8") || !slices.Contains(env, "NO_COLOR=1") {
+			t.Fatal(env)
+		}
+		query := strings.Join(cmd, " ")
+		queries = append(queries, query)
+		switch query {
+		case "apt-get --simulate autoremove":
+			return "Remv foo\nKeep bar\nRemv baz", true
+		case "apt list ?obsolete":
+			return "Listing...\nfoo/now 1.0\nbar/stable,now 2.0", true
+		default:
+			t.Fatal(cmd)
+			return "", false
+		}
+	}
 	Packages(r, false)
 	if !slices.Equal(r.names, []string{"Flatpak"}) || r.records["APT"] != "skipped" || r.records["Snap"] != "skipped" {
 		t.Fatal(r.names, r.records)
@@ -82,14 +99,40 @@ func TestPackages(t *testing.T) {
 	if r.records["APT upgrade"] != "skipped" || r.cmds["APT upgrade"] != "" {
 		t.Fatal(r.cmds)
 	}
+	r.fail = "APT upgrade"
+	Packages(r, true)
+	if len(queries) != 0 || r.records["APT review"] != "" {
+		t.Fatal("review without a successful upgrade", queries, r.records)
+	}
 	r.fail = ""
 	Packages(r, true)
+	review := r.metrics["APT review"]
+	if !slices.Equal(queries, []string{"apt-get --simulate autoremove", "apt list ?obsolete"}) || r.records["APT review"] != "ok" || review["autoremove_candidates"] != 2 || review["obsolete"] != 1 {
+		t.Fatal(queries, r.records, review)
+	}
+	if !r.opts["APT update"].TerminalOutput || !r.opts["APT upgrade"].TerminalOutput || !strings.Contains(r.cmds["APT upgrade"], "Dpkg::Progress-Fancy=0") {
+		t.Fatal(r.cmds, r.opts)
+	}
 	if !r.opts["APT upgrade"].NoRetry || !r.opts["Snap"].Defer || !r.opts["Flatpak"].Defer || !strings.Contains(r.cmds["APT upgrade"], "Acquire::Retries=3") {
 		t.Fatal(r.cmds, r.opts)
 	}
 }
 
-func TestDesktopOrderAndSchedule(t *testing.T) {
+func TestAPTReviewPartialFailure(t *testing.T) {
+	for unavailable, want := range map[string]string{"apt": "autoremove_candidates", "apt-get": "obsolete"} {
+		r := newStage(t, "apt", "apt-get")
+		r.probe = func(cmd, env []string) (string, bool) {
+			return "", cmd[0] != unavailable
+		}
+		Packages(r, true)
+		review := r.metrics["APT review"]
+		if r.records["APT review"] != "notice" || len(review) != 1 || review[want] != 0 {
+			t.Fatal(unavailable, r.records, review)
+		}
+	}
+}
+
+func TestDesktopChecksEveryRunInOrder(t *testing.T) {
 	for _, sudo := range []bool{false, true} {
 		r := newStage(t, "claude")
 		Desktop(r, sudo, func(_ api.Run, allow bool) {
@@ -98,14 +141,17 @@ func TestDesktopOrderAndSchedule(t *testing.T) {
 			}
 			r.names = append(r.names, "callback")
 		})
-		if !slices.Equal(r.names[3:], []string{"App · orca-ide", "App · openscreen", "callback", "Claude Code update"}) {
+		if len(r.names) != 7 || !slices.Equal(r.names[5:], []string{"callback", "Claude Code update"}) {
 			t.Fatal(r.names)
 		}
-		for _, name := range []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"} {
+		for i, name := range []string{"discord", "orca-ide", "openscreen", "vicinae", "ollama"} {
 			label := "App · " + name
 			opts := r.opts[label]
-			check := !sudo || roots[name] == ""
-			if !opts.Classify || opts.Hidden != check || opts.Defer != check || strings.HasSuffix(r.cmds[label], "--check-only") != check || (opts.Schedule == "app-"+name) != (sudo || roots[name] == "") {
+			if sudo && r.names[i] != label || opts.NoRetry != sudo {
+				t.Fatal(r.names, opts)
+			}
+			check := !sudo
+			if !opts.Classify || opts.Hidden != check || opts.Defer != check || strings.HasSuffix(r.cmds[label], "--check-only") != check || opts.Schedule != "" {
 				t.Fatal(name, opts, r.cmds[label])
 			}
 		}
@@ -119,6 +165,9 @@ func TestRuntimeAndShell(t *testing.T) {
 	r.probe = func(cmd, env []string) (string, bool) { return "9Router v1.2.3", true }
 	before := &Snapshot{router: "active", versions: map[string]string{"9Router": "1.2.2"}}
 	Runtimes(r, before)
+	if !r.opts["mise tools"].TerminalOutput || r.opts["mise cache"].TerminalOutput {
+		t.Fatal(r.opts)
+	}
 	if !slices.Equal(r.names, []string{"mise tools", "mise cache", "9Router conditional restart", "Global packages · npm", "Global packages · pipx"}) || r.cmds["mise tools"] != "mise upgrade --global --yes --prune" || !r.opts["9Router conditional restart"].NoRetry {
 		t.Fatal(r.names, r.cmds)
 	}

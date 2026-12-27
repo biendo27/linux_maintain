@@ -19,6 +19,12 @@ func TestAppRequiresVerifiedInstallation(t *testing.T) {
 		{"Skipped (no matching .deb with upstream SHA-256)", "skipped", "no_digest"},
 		{"Skipped (APT would change other packages or skip upgrade)", "skipped", "apt_plan"},
 		{"Skipped (unsupported Discord architecture)", "skipped", "unsupported_arch"},
+		{"Skipped (app running or process visibility limited)", "notice", "in_use"},
+		{"Skipped (Ollama in use)", "notice", "in_use"},
+		{"Skipped (Vicinae app running or process visibility limited)", "notice", "in_use"},
+		{"Skipped (installation or service state changed)", "notice", "state_changed"},
+		{"Check only (official Discord .deb available)", "notice", "check_only"},
+		{"Check only (matching bundle and SHA-256 published)", "notice", "check_only"},
 	} {
 		status, _, m := appResult("Update available: 1.0.0 → 1.0.1\n" + tc.end)
 		if status != tc.status || m["reason"] != tc.reason {
@@ -39,7 +45,7 @@ func TestManualAndCheckOnly(t *testing.T) {
 			r.Label(name, "Orca IDE")
 		}
 		cmd := []string{"/usr/bin/printf", "Update available: 1.0.0 → 1.0.1\n%s\n", tc.result}
-		if r.Step(name, cmd, 5, api.Options{Hidden: true, Classify: true, Schedule: "app-" + tc.name}) || r.Status(name) != "notice" || r.steps[name]["reason"] != tc.reason || r.Due("app-"+tc.name, 7) != (tc.name != "discord") {
+		if r.Step(name, cmd, 5, api.Options{Hidden: true, Classify: true}) || r.Status(name) != "notice" || r.steps[name]["reason"] != tc.reason || len(r.dates) != 0 {
 			t.Fatal(r.steps, r.dates)
 		}
 	}

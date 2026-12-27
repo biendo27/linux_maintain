@@ -8,6 +8,9 @@ type Fields = map[string]any
 // Options applies to a single command. A zero value runs a visible step
 // with transient retries, in the user's home directory.
 type Options struct {
+	// TerminalOutput gives commands a sized output PTY when attached to a
+	// terminal. Stdin stays disconnected, as for ordinary pipe output.
+	TerminalOutput                                bool
 	Dir                                           string
 	NoRetry, Defer, Hidden, Classify, VerifyLater bool
 	Schedule                                      string

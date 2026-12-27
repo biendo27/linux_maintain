@@ -21,7 +21,7 @@ func legacyGroup(name string) string {
 		{"Developer tools", []string{"mise ", "9Router version", "Global packages", "AgentKit CLI"}},
 		{"Projects", []string{"AgentKit ", "Codex agent"}},
 		{"Shell", []string{"Zim ", "Zsh "}},
-		{"Health", []string{"CLI health", "9Router HTTP", "Local Docker", "System services", "User services", "Reboot"}},
+		{"Health", []string{"CLI health", "9Router HTTP", "Local Docker", "System services", "User services", "Firmware", "Reboot"}},
 	} {
 		for _, prefix := range rule.prefixes {
 			if strings.HasPrefix(name, prefix) {
@@ -53,8 +53,28 @@ func summary(groups ...group) string {
 	return strings.Join(labels, " · ")
 }
 
-func (r run) details(e entry) string {
+func (r run) details(e entry, hasResult bool) string {
 	var parts []string
+	if e.name == "Storage review" {
+		storage, _ := r.fields["storage"].(fields)
+		if planned, ok := integer(storage["planned_bytes"]); ok {
+			parts = append(parts, fmt.Sprintf("%.1f MiB planned", float64(planned)/(1<<20)))
+		}
+		if delta, ok := integer(r.fields["free_space_change_bytes"]); ok {
+			parts = append(parts, fmt.Sprintf("%+.1f MiB free space change overall", float64(delta)/(1<<20)))
+		}
+	}
+	if !hasResult {
+		for _, count := range [][2]string{
+			{"devices_with_updates", "devices with firmware updates"},
+			{"autoremove_candidates", "autoremove candidates"},
+			{"obsolete", "without a current source"},
+		} {
+			if n, ok := integer(e.data[count[0]]); ok {
+				parts = append(parts, fmt.Sprintf("%d %s", n, count[1]))
+			}
+		}
+	}
 	for _, key := range []string{"reason", "code", "attempts", "before", "available", "new_failures", "previous_failures"} {
 		if key == "attempts" && e.data[key] == json.Number("1") {
 			continue
@@ -157,7 +177,7 @@ func (r run) rows(folder *os.File, opened selection, emit func(historyRow)) {
 			}
 			path := strconv.Itoa(e.number)
 			result := strings.TrimSpace(printable(Plain(readFile(folder, path+".result"))))
-			detail := r.details(e)
+			detail := r.details(e, result != "")
 			hint := result
 			if hint == "" {
 				hint = detail
@@ -183,12 +203,16 @@ func (r run) rows(folder *os.File, opened selection, emit func(historyRow)) {
 				output = "No console output saved."
 			}
 			output = strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\r", "\n")
+			rows := commandRows{name: e.name}
 			for line := range strings.SplitSeq(strings.TrimSuffix(output, "\n"), "\n") {
 				line = Plain(line)
-				if e.name == "Flatpak" && flatProgress.MatchString(strings.TrimSpace(line)) {
+				if !rows.keep(line, false) {
 					continue
 				}
 				emit(historyRow{key, "", "      " + printable(tabs(line))})
+			}
+			if rows.progress != "" && e.name != "Flatpak" {
+				emit(historyRow{key, "", "      " + printable(tabs(rows.progress))})
 			}
 		}
 	}

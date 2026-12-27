@@ -10,6 +10,33 @@ import (
 	"path/filepath"
 )
 
+func Directory(home string) string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		base = filepath.Join(home, ".local/state")
+	}
+	return filepath.Join(base, "update-all")
+}
+
+// Keep the last measurements separately so frequent updates do not age the
+// weekly comparison out of the ten-entry history.
+func Storage(dir string) (map[string]int64, error) {
+	var values map[string]int64
+	err := read(filepath.Join(dir, "storage.json"), &values)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range values {
+		if n < 0 {
+			return nil, errors.New("invalid storage size")
+		}
+	}
+	return values, nil
+}
+func SaveStorage(dir string, values map[string]int64) error {
+	return write(filepath.Join(dir, "storage.json"), values)
+}
+
 func Lock(dir string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
