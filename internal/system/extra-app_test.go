@@ -171,24 +171,12 @@ while :; do sleep 0.05; done`)
 	}
 }
 
-func TestAntigravityToolsUpgrade(t *testing.T) {
-	var out bytes.Buffer
-	a := orca(t, &out)
-	a.name, a.root = "antigravity-tools", filepath.Join(a.work, "usr/bin")
-	executable(t, a.root, a.name, "exit 1")
-	for _, name := range []string{"curl", "dpkg-query", "dpkg-deb", "apt-get"} {
-		path := filepath.Join(a.bin, name)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := strings.NewReplacer("orca-ide_", "Antigravity.Tools_", "orca-ide", "antigravity-tools", "stablyai/orca", "lbjlaq/Antigravity-Manager").Replace(string(raw))
-		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+func TestExtraAppRejectsAntigravityTools(t *testing.T) {
+	if repos["antigravity-tools"] != "" || roots["antigravity-tools"] != "" {
+		t.Fatal("unexpected updater registration")
 	}
-	if err := a.update(false); err != nil || !strings.Contains(out.String(), "Verified installation: 2.0.0") {
-		t.Fatal(err, out.String())
+	if err := ExtraApp(t.Context(), []string{"antigravity-tools", "--check-only"}); err == nil || !strings.Contains(err.Error(), "unexpected app argument") {
+		t.Fatal("unexpected helper result", err)
 	}
 }
 
@@ -197,9 +185,6 @@ func TestDesktopIdle(t *testing.T) {
 		app, comm, exe string
 		idle           bool
 	}{
-		{"antigravity-tools", "bash", "/usr/bin/bash", true},
-		{"antigravity-tools", "antigravity-too", "", false},
-		{"antigravity-tools", "service", "/usr/bin/antigravity-tools (deleted)", false},
 		{"vicinae", "vicinae-server", "", false},
 		{"vicinae", "node", "/usr/local/lib/vicinae/usr/bin/node", false},
 		{"discord", "DiscordCanary", "", false},

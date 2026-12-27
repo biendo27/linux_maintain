@@ -15,19 +15,17 @@ import (
 )
 
 var repos = map[string]string{
-	"antigravity-tools": "lbjlaq/Antigravity-Manager",
-	"orca-ide":          "stablyai/orca",
-	"openscreen":        "getopenscreen/openscreen",
-	"ollama":            "ollama/ollama",
-	"vicinae":           "vicinaehq/vicinae",
+	"orca-ide":   "stablyai/orca",
+	"openscreen": "getopenscreen/openscreen",
+	"ollama":     "ollama/ollama",
+	"vicinae":    "vicinaehq/vicinae",
 }
 var roots = map[string]string{
-	"antigravity-tools": "/usr/bin",
-	"orca-ide":          "/opt/Orca",
-	"openscreen":        "/opt/Openscreen",
-	"discord":           "/usr/share/discord",
-	"ollama":            "/usr/local/lib/ollama",
-	"vicinae":           "/usr/local/lib/vicinae",
+	"orca-ide":   "/opt/Orca",
+	"openscreen": "/opt/Openscreen",
+	"discord":    "/usr/share/discord",
+	"ollama":     "/usr/local/lib/ollama",
+	"vicinae":    "/usr/local/lib/vicinae",
 }
 
 const releaseNumber = `[0-9]+\.[0-9]+\.[0-9]+`

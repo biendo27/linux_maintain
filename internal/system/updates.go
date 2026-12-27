@@ -56,7 +56,7 @@ func Packages(r api.Run, sudo bool) {
 
 // ExtraApps lists the release checks shared by Desktop and the dry-run preview.
 func ExtraApps() []string {
-	return []string{"discord", "orca-ide", "openscreen", "antigravity-tools", "vicinae", "ollama"}
+	return []string{"discord", "orca-ide", "openscreen", "vicinae", "ollama"}
 }
 
 func extraApp(r api.Run, name string, sudo bool) {
@@ -64,8 +64,6 @@ func extraApp(r api.Run, name string, sudo bool) {
 	title := strings.ToUpper(name[:1]) + name[1:]
 	if name == "orca-ide" {
 		title = "Orca IDE"
-	} else if name == "antigravity-tools" {
-		title = "Antigravity Tools"
 	}
 	r.Label(label, title)
 	cmd := []string{r.Binary(), "__extra-app", name}

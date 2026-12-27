@@ -48,11 +48,11 @@ Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for fail
 
 ### Application updates
 
-Each default, `--update` or `--full` run of `maintain` or `update-all` checks the six apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation. Close desktop apps before running the command. Apps in use are checked again on the next run.
+Each default, `--update` or `--full` run of `maintain` or `update-all` checks the five apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation. Close desktop apps before running the command. Apps in use are checked again on the next run.
 
 | Installed copy | Update behavior |
 |---|---|
-| Orca IDE, Openscreen and Antigravity Tools | Match the official GitHub release and verify its SHA-256. Antigravity Tools is separate from the CLI, IDE and Hub. |
+| Orca IDE and Openscreen | Match the official GitHub release and verify its SHA-256. |
 | Discord | Use the official stable amd64 Debian package over HTTPS. The CDN provides an MD5 transfer checksum, without an independent publisher signature. The installer can stop Discord and clear its caches. Keep Discord closed until installation finishes. |
 | Vicinae | Verify the AppImage SHA-256 and extract with `unsquashfs` from `squashfs-tools`. Replace the recognized bundle in `/usr/local/lib/vicinae` while keeping the launchers, including an existing `vicinae-node`. Close the background server too. |
 | Ollama | Verify the Linux release and any matching GPU add-ons with SHA-256. Requires `zstd`, `ss` and the standard systemd service. Downloads can total several GB. Skip active clients, loaded models and uncertain service states. Keep an inactive service stopped. Briefly stop an idle running service during replacement, then verify the server version. Model data remains outside the replaced files. |

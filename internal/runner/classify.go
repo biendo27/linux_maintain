@@ -77,7 +77,7 @@ var errorsByType = [][3]string{
 }
 
 var componentError = regexp.MustCompile(`(?m)^(Flatpak|Snap|Snap retention|Docker|APT autoclean|npm cache verify|pnpm store prune|uv cache prune|mise inventory): (failed \(exit -?\d+\)|unavailable or invalid response)(.*)$`)
-var toolError = regexp.MustCompile(`(?m)^(?:antigravity-tools|orca-ide|openscreen|ollama|vicinae|discord): (apt-get|curl|dpkg-deb|dpkg-query|sudo|unsquashfs|zstd|ss|systemctl) failed \(exit (-?\d{1,3})\)$`)
+var toolError = regexp.MustCompile(`(?m)^(?:orca-ide|openscreen|ollama|vicinae|discord): (apt-get|curl|dpkg-deb|dpkg-query|sudo|unsquashfs|zstd|ss|systemctl) failed \(exit (-?\d{1,3})\)$`)
 var hint = regexp.MustCompile(`(?i)^(E:|sudo:|curl:|dpkg:)|\berror\b|denied|cannot|failed`)
 
 func failure(name string, code int, tail string, limit int) (string, api.Fields) {

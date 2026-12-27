@@ -130,7 +130,7 @@ func TestDryRunWithRecentSchedule(t *testing.T) {
 	if err := os.MkdirAll(f.dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	apps := []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen", "antigravity-tools"}
+	apps := []string{"ollama", "vicinae", "discord", "orca-ide", "openscreen"}
 	now := time.Now().Unix()
 	dates := map[string]any{"weekly": now, "monthly": now, "optimize": now}
 	for _, name := range apps {
@@ -150,6 +150,9 @@ func TestDryRunWithRecentSchedule(t *testing.T) {
 			want := mode == "auto" || mode == "update" || mode == "full"
 			for run := 1; run <= 2; run++ {
 				out := f.invoke(t, 0, args...)
+				if strings.Contains(out, "antigravity-tools") {
+					t.Fatal("unexpected application in preview", out)
+				}
 				if strings.Count(out, "Firmware") != 1 || strings.Contains(out, "APT review") != want {
 					t.Errorf("run %d: unexpected firmware or APT preview\n%s", run, out)
 				}

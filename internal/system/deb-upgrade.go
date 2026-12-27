@@ -39,8 +39,8 @@ func (a app) processVisible() bool {
 	return err == nil && !strings.Contains(string(mounts), "hidepid=")
 }
 
-// Check comm even when exe is inaccessible across users. Linux normally
-// truncates comm to 15 bytes. Discord's postinst uses a substring match.
+// Check comm even when exe is inaccessible across users. Discord's
+// post-install script matches process names by substring.
 func (a app) desktopIdle() bool {
 	if !a.processVisible() {
 		return false
@@ -62,19 +62,14 @@ func (a app) desktopIdle() bool {
 			return false
 		}
 		comm := strings.ToLower(strings.TrimSpace(string(name)))
-		if comm == a.name || comm == a.name[:min(15, len(a.name))] ||
+		if comm == a.name ||
 			(a.name == "discord" && strings.Contains(comm, "discord")) ||
 			(a.name == "vicinae" && strings.HasPrefix(comm, "vicinae-")) {
 			return false
 		}
 		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
 		exe = strings.TrimSuffix(exe, " (deleted)")
-		if a.name == "antigravity-tools" {
-			// Its parent directory is shared with unrelated binaries.
-			if exe == filepath.Join(a.root, a.name) {
-				return false
-			}
-		} else if strings.HasPrefix(exe, a.root+"/") ||
+		if strings.HasPrefix(exe, a.root+"/") ||
 			(a.name == "discord" && strings.Contains(exe, "/.config/discord/")) {
 			return false
 		}
@@ -100,9 +95,7 @@ func verifyDigest(path, digest string) error {
 
 func (a app) upgrade(local installed, latest string, assets []asset, check bool) error {
 	filename := "Openscreen-Linux-" + latest + ".deb"
-	if a.name == "antigravity-tools" {
-		filename = "Antigravity.Tools_" + latest + "_" + local.arch + ".deb"
-	} else if a.name == "orca-ide" {
+	if a.name == "orca-ide" {
 		filename = "orca-ide_" + latest + "_" + local.arch + ".deb"
 	}
 	item, ok := a.releaseAsset(latest, assets, filename)
