@@ -80,7 +80,7 @@ func (p plan) preview(r api.Run) {
 		row("CLI", mole("update"))
 	}
 	if p.weekly {
-		if installed("mo") {
+		if r.Mode() == "clean" && installed("mo") {
 			row("Cleanup", "mo clean --dry-run · mo clean only after typing yes")
 		}
 		row("Storage", "npm verify · pnpm and uv prune · local inventory")
@@ -92,7 +92,13 @@ func (p plan) preview(r api.Run) {
 				fmt.Println("  " + line)
 			}
 		} else {
-			row("Storage review", "Run maintain --clean --dry-run for estimates and optional items")
+			row("Auto cleanup", "Verified old kernels, unused Flatpak objects and stale installers · no prompts")
+			if r.Mode() == "full" {
+				report := storage.Scan(r, state.Directory(r.Home()), true)
+				for _, line := range (storage.Report{Auto: report.Auto}).Lines() {
+					fmt.Println("  " + line)
+				}
+			}
 		}
 	} else if r.Mode() == "auto" {
 		row("Storage", "Weekly maintenance not due")
@@ -119,6 +125,9 @@ func (p plan) preview(r api.Run) {
 		row("Applications", "Antigravity · scrcpy · Claude Code · "+strings.Join(system.ExtraApps(), " · "))
 		if appsession.AutoClose() {
 			row("App sessions", "Close supported apps for verified updates · save your work first")
+			if installed("flatpak") || installed("snap") {
+				row("Blocked updates", "Close a verified Snap or Flatpak blocker, retry and reopen it")
+			}
 		} else {
 			row("App sessions", "Automatic closing disabled")
 		}
@@ -159,7 +168,9 @@ func (p plan) maintain(r api.Run, sudo bool) {
 		if r.Context().Err() != nil {
 			return
 		}
-		cleanMole(r)
+		if r.Mode() == "clean" {
+			cleanMole(r)
+		}
 		cmd := []string{r.Binary(), "__maintenance", "weekly"}
 		if p.update {
 			cmd = append(cmd, "--updating")

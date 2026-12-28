@@ -57,6 +57,11 @@ func TestOrcaInstaller(t *testing.T) {
 		t.Fatal(items)
 	}
 	apply := items[0].Apply
+	var report Report
+	report.addVerified(items, true)
+	if len(report.Auto) != 1 || len(report.Choices) != 0 || report.Auto[0].Key != "orca-"+name {
+		t.Fatal(report)
+	}
 	for _, ver := range []string{"ii |1.4.321|amd64", "ii |1.4.320|amd64", "ii |2.0.0|arm64", "rc |2.0.0|amd64"} {
 		r.installed = ver
 		if len(scan()) != 0 || apply() == nil {
@@ -71,6 +76,11 @@ func TestOrcaInstaller(t *testing.T) {
 	idle = true
 	for _, info := range []string{"bad json", `{"fileName":"orca-ide_1.4.321_amd64.deb"}`} {
 		write(meta, info)
+		var blocked Report
+		blocked.addVerified(scan(), true)
+		if len(blocked.Auto) != 0 || len(blocked.Observed) != 1 {
+			t.Fatal(blocked)
+		}
 		if list := scan(); len(list) != 1 || list[0].Apply != nil || apply() == nil {
 			t.Fatal(list)
 		}

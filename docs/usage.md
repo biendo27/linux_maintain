@@ -31,10 +31,10 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 | Command | Effect |
 | --- | --- |
 | `maintain` | Update installed tools, perform due tasks and check health. |
-| `maintain --full` | Ignore the schedule and run all stages. |
+| `maintain --full` | Run updates, automatic maintenance and health checks regardless of schedule. Add `--dry-run` to preview automatic storage candidates. |
 | `maintain --update` | Run updates and health checks. |
 | `maintain --clean --dry-run` | Inspect disk usage, estimates and optional items without making changes. |
-| `maintain --clean` | Run weekly maintenance now and choose any optional removals. |
+| `maintain --clean` | Run weekly maintenance now, review optional removals and choose whether to run Mole cleanup. |
 | `maintain --optimize` | Run Mole optimization now. |
 | `maintain --check` | Check tools, services, shell, firmware and reboot status. Record the result. |
 | `maintain --history [N]` | Read retained runs. Number 1 is the latest. |
@@ -43,6 +43,8 @@ To roll back, restore the saved Zsh functions together with the matching Python 
 The same options work with `update-all`. Add `-v` or `--verbose` to start in the live log. During a run, press `v` to switch views. Scroll with ↑, ↓, PgUp or PgDn. The page keeps its colors and stays in place while new output arrives. Home jumps to the start and End resumes live output.
 
 APT chooses its own colors in the live log and scrollback. Plain lines stay plain. Set `NO_COLOR` to disable color. APT runs with terminal output and disconnected input. The live log handles progress in place and disables APT's pinned footer. Scrollback and `--history` show the final database count and collapse consecutive identical fetch lines. Repeated warnings and errors stay visible. Saved logs contain plain text, and the history viewer leaves their contents unchanged.
+
+For privileged work, the updater may ask for sudo at startup. It refreshes the cached ticket noninteractively while running and stops renewing it on exit. Revoking the ticket can cause privileged steps to fail or skip. Third-party tools and desktop policies may have their own authentication requirements.
 
 Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for failure, 2 for invalid arguments or an unavailable history index, and 130 for cancellation.
 
@@ -73,9 +75,13 @@ On Debian, `apt upgrade` covers the installed `apt`, `snapd` and `flatpak` packa
 
 Every default, `--update` and `--full` run cleans up after each successful package manager update, including a successful deferred retry. These steps run independently of the weekly schedule.
 
+When Snap or Flatpak explicitly reports a running desktop application blocking an update, the updater can ask the verified main process to exit, retry the transaction once and reopen the application as your user. It also attempts to reopen applications it closed if the retry fails or is cancelled. It never restores a window that was already closed, and reopening cannot guarantee recovery of unsaved work. Set `MAINTAIN_CLOSE_APPS=0` to disable this behavior.
+
+This requires a graphical session, systemd user manager and native package manager. Supported Snap installations include Telegram Desktop, Android Studio, Rider, XMind and Zoom with matching process and desktop scope. For Flatpak, a single active instance must match its installation, branch, sandbox, desktop entry and main executable. Successful live updates, silent deferrals, generic locks, unrecognized layouts and ambiguous sessions do not trigger a shutdown. The updater never force-kills a desktop app or stops a VPN or remote-access service for this retry.
+
 | Manager | Automatic cleanup |
 | --- | --- |
-| APT | `apt-get autoclean` clears downloaded package files no longer available from configured sources. Installed packages and kernels stay in place. |
+| APT | `apt-get autoclean` clears downloaded package files no longer available from configured sources. The separate weekly kernel checks are described below. |
 | Flatpak | `uninstall --unused` asks Flatpak to remove unused references from existing default user and system installations. System cleanup requires sudo. Keeps application data and respects runtime pins. |
 | Snap | For a single newer active revision, remove older disabled revisions individually with `snap remove --revision`. This **discards each old revision's data and rollback option**. The updater checks the mount with `fuser`, then checks the revision list again. It skips busy or unverified mounts, local builds, held snaps, broken states and apparent rollbacks. |
 
@@ -85,22 +91,24 @@ After each successful APT upgrade, `apt-get --simulate autoremove` counts unused
 
 ## Storage review
 
-Run `maintain --clean --dry-run` to see current sizes and potential savings without sudo, cleanup or history writes. Other previews show the plan. In the default mode, cleanup and optimization are due every 7 days when you launch the command. Cleanup also runs if free space falls below 10%. The installer does not create a background timer.
+Use `maintain --full --dry-run` to preview automatic removals, or `maintain --clean --dry-run` for the optional selection list. Neither preview uses sudo, deletes files or writes history. Default maintenance runs when you launch the command at least 7 days after the previous successful run. Cleanup also runs if free space falls below 10%. The installer does not create a background timer.
 
 The weekly review separates three groups.
 
-* **Automatic.** Only recognized, single-link HTTP cache entries at least 7 days old in the standard Chrome, Claude, Antigravity and Antigravity IDE cache directories qualify for the new automatic cleanup. It skips linked paths, active apps and uncertain process checks. A custom cache or configuration root or a Mole whitelist disables these direct deletions. Standard tool-managed maintenance such as APT autoclean, npm cache verification, pnpm and uv pruning still has its own rules.
-* **Optional.** Enter individual numbers separated by commas, check the selected names, then type `yes` to confirm permanent removal. Press Enter to skip. Invalid input, a non-interactive session and `-y` cannot authorize removal. Each operation rechecks its target before acting. Skipping these items still permits automatic cache maintenance.
+* **Automatic.** In the default and `--full` modes, verified old kernels, obsolete Orca installers and unreachable objects in an inactive user Flatpak repository can be removed without a prompt. Regular cache maintenance also runs with `--clean`. HTTP cache cleanup requires recognized, single-link entries at least 7 days old in standard Chrome, Claude, Antigravity and Antigravity IDE cache directories. It skips linked paths, active apps and uncertain process checks. A custom cache or configuration root or a Mole whitelist disables these direct cache deletions.
+* **Optional.** Only `--clean` offers interactive selection. Enter individual numbers separated by commas, check the selected names, then type `yes` to confirm permanent removal. Press Enter to skip. Invalid input, a non-interactive session and `-y` cannot authorize optional removal. Each operation rechecks its target before acting.
 * **Report only.** Usage includes models, Codex runtimes, Aube tool versions, browser binaries and application data. Possible duplicate installations and leftover profiles are hints based on installed packages, known aliases and common executable paths. Custom installations can be missed. No profile, model or runtime is removed by this review.
 
-The optional list can include older Debian kernel images with matching flavour headers and obsolete Orca installers that are no longer pending. With `--clean`, it can also include disabled Snap revisions with an active counterpart. Removing a Snap revision discards its revision data and rollback option. Kernel checks retain the running image and two newest releases of the same flavour. Held packages and mismatched headers are excluded. APT must simulate exactly the selected package set before dpkg can remove it. Shared headers are preserved.
+Automatic kernel cleanup requires the newest kernel of the running flavour to be active. It preserves that kernel and its predecessor and verifies the retained images, initrds and module indexes. Older releases with held packages or mismatched headers are excluded. APT must simulate exactly the expected removal before dpkg can remove a kernel and its matching headers. Shared headers are preserved. Orca installers must be older than the installed version, idle and no longer pending.
+
+With `--clean`, these items go through manual selection instead. Disabled Snap revisions with an active counterpart can also appear. Removing a revision discards its revision data and rollback option.
 
 For the default user Flatpak repository, a Linux build with cgo and a compatible `libostree-1.so.1` can measure objects unreachable from current references. A user repository without deployed applications, runtimes or static deltas can offer native pruning. This also expires stale repository temporary data. The command locks the repository and checks the preview again before pruning. Unverified repository usage is excluded from savings. The system repository is never pruned by this action.
 
-The storage estimate covers automatic HTTP cache entries and selected actions. The overall free-space change includes other maintenance, shared data and concurrent disk activity. The counters can differ. The review saves measurements in `storage.json` next to the command history. Growth of at least 512 MiB and 50%, or at least 2 GiB, triggers a notice compared with the last scan. Use `maintain --history` for the per-item log. A dry run leaves the comparison point unchanged.
+The storage estimate covers automatic and selected actions. The overall free-space change includes other maintenance, shared data and concurrent disk activity. The counters can differ. The review saves measurements in `storage.json` next to the command history. Growth of at least 512 MiB and 50%, or at least 2 GiB, triggers a notice compared with the last scan. Use `maintain --history` for the per-item log. A dry run leaves the comparison point unchanged.
 
 Each cleanup counts installed mise versions that are inactive in your home directory. Individual projects may still need them. The mise update compares global versions before and after the upgrade to report changes.
 
-Mole cleanup requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Declining Mole still permits other scheduled maintenance.
+Only `maintain --clean` offers Mole cleanup. It requires a successful preview, an interactive terminal, an explicit `yes` and an unchanged whitelist. It can permanently empty Trash. The compatibility option `-y` never approves that action. Automatic runs can still update and optimize Mole without invoking `mo clean`.
 
 State lives under `$XDG_STATE_HOME/update-all`, defaulting to `~/.local/state/update-all`. Both commands share one lock. The index retains 10 runs. Logs are private and redact common credentials, but review any output before sharing it. A normal update can use sudo, update registered AgentKit projects and refresh compatible Codex models. Use `--dry-run` first.

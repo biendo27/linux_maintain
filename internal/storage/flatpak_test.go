@@ -84,6 +84,23 @@ func TestFlatpakObjects(t *testing.T) {
 		t.Fatal("preview created Flatpak lock")
 	}
 	apply := items[0].Apply
+	var report Report
+	report.addVerified(items, true)
+	if len(report.Auto) != 1 || report.Auto[0].Key != "flatpak-objects" || len(report.Choices) != 0 {
+		t.Fatal(report)
+	}
+	for _, dir := range []string{"app", "runtime", ".removed", "repo/deltas"} {
+		target := filepath.Join(base, dir)
+		if err := os.Symlink(t.TempDir(), target); err != nil {
+			t.Fatal(err)
+		}
+		if apply() == nil || flatpakItems(r)[0].Apply != nil {
+			t.Fatal("accepted redirected installation", dir)
+		}
+		if err := os.Remove(target); err != nil {
+			t.Fatal(err)
+		}
+	}
 	redirect := filepath.Join(repo, "objects/ff")
 	if err := os.Symlink(t.TempDir(), redirect); err != nil {
 		t.Fatal(err)

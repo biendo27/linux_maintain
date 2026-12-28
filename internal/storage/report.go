@@ -42,15 +42,16 @@ func Scan(r api.Run, dir string, sudo bool) Report {
 		defer close(done)
 		usage, sizes, growth = observe(r.Context(), r.Home(), previous, targets)
 	}()
+	automatic := r.Mode() == "auto" || r.Mode() == "full"
 	result.add(cacheItems(r.Context(), r.Home()))
-	result.add(orcaItems(r))
+	result.addVerified(orcaItems(r), automatic)
 	// Update modes process revisions after a successful Snap refresh.
 	if r.Mode() == "clean" {
 		result.add(snapItems(r, sudo))
 	}
-	result.add(kernelItems(r, sudo))
+	result.addVerified(kernelItems(r, sudo, automatic), automatic)
 	result.add(appItems(r))
-	result.add(flatpakItems(r))
+	result.addVerified(flatpakItems(r), automatic)
 	<-done
 	result.add(usage)
 	result.Sizes, result.Growth = sizes, growth
@@ -66,6 +67,15 @@ func Scan(r api.Run, dir string, sudo bool) Report {
 		})
 	}
 	return result
+}
+
+// Only these explicitly selected providers can promote a verified action.
+// A missing Apply always stays report-only, including unavailable sudo.
+func (p *Report) addVerified(items []Item, automatic bool) {
+	for i := range items {
+		items[i].Automatic = automatic && items[i].Apply != nil
+	}
+	p.add(items)
 }
 
 func (p *Report) add(items []Item) {
@@ -114,7 +124,7 @@ func (item Item) line(prefix string) string {
 func (p Report) Lines() []string {
 	var lines []string
 	if len(p.Auto) > 0 {
-		lines = append(lines, "Automatic · closed apps only · "+Size(Estimate(p.Auto)))
+		lines = append(lines, "Automatic · rechecked before removal · "+Size(Estimate(p.Auto)))
 		for _, item := range p.Auto {
 			lines = append(lines, item.line("auto"))
 		}
@@ -154,10 +164,10 @@ func (p Report) Summary() string {
 	if len(notes) > 0 {
 		return strings.Join(notes, " · ")
 	}
-	return fmt.Sprintf("%d optional items · %s estimated including automatic caches", len(p.Choices), Size(p.Estimate()))
+	return fmt.Sprintf("%d automatic items · %d optional items · %s estimated", len(p.Auto), len(p.Choices), Size(p.Estimate()))
 }
 
-// Execute receives only the automatically eligible caches and the explicitly
+// Execute receives only the automatically eligible items and the explicitly
 // confirmed choices. Each operation is responsible for revalidating its preview.
 func Execute(ctx context.Context, items []Item, log func(string)) (completed, skipped int) {
 	for _, item := range items {

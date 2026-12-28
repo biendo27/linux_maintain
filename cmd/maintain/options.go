@@ -11,9 +11,9 @@ const help = `Usage: maintain [--full | --update | --clean | --optimize | --chec
 
 Update software, maintain caches when due, and check system health.
 
-  --full          Run all maintenance and updates regardless of schedule
+  --full          Run updates and automatic maintenance regardless of schedule
   --update        Update software including Mole, then verify the results
-  --clean         Run cache maintenance and review optional cleanup now
+  --clean         Review optional removals and Mole cleanup interactively
   --optimize      Run Mole optimization now
   --check         Check local tools, services, shell, firmware and reboot status
   --history [N]   Browse the last 10 runs, starting at run N (1 = latest)
@@ -29,7 +29,7 @@ Save your work first. To skip automatic app closing, set MAINTAIN_CLOSE_APPS=0.
 Every run checks local firmware metadata if fwupdmgr is installed.
 History and dry runs skip this check. Firmware installation is always manual.
 Press v to switch views, PgUp/PgDn to browse the live log and End to follow it.
-Mole cleanup always needs explicit confirmation.`
+Only --clean asks about optional removals or emptying Trash through Mole.`
 
 type options struct {
 	mode                    string

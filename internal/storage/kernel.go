@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/biendo27/linux_maintain/internal/api"
 )
@@ -22,7 +23,7 @@ type kernelImage struct {
 	held                   bool
 }
 
-func kernelInventory(r api.Run) []kernelImage {
+func kernelInventory(r api.Run, automatic bool) []kernelImage {
 	running, ok := r.Probe([]string{"/usr/bin/uname", "-r"}, 5)
 	current := kernelRelease.FindStringSubmatch(running)
 	if !ok || current == nil {
@@ -95,6 +96,11 @@ func kernelInventory(r api.Run) []kernelImage {
 			return nil
 		}
 	}
+	// Never automatically drop a known fallback while a newer kernel has
+	// yet to boot or its retained image pair cannot be verified.
+	if automatic && (images[0].name != "linux-image-"+running || !retainedBootFiles(r, images[:2])) {
+		return nil
+	}
 	var candidates []kernelImage
 	for _, k := range images[2:] {
 		if k.held || k.name == "linux-image-"+running {
@@ -112,6 +118,33 @@ func kernelInventory(r api.Run) []kernelImage {
 	return candidates
 }
 
+func retainedBootFiles(r api.Run, images []kernelImage) bool {
+	cmd := []string{"/usr/bin/stat", "-c", "%f %u %s", "--"}
+	for _, image := range images {
+		v := strings.TrimPrefix(image.name, "linux-image-")
+		cmd = append(cmd, "/boot/vmlinuz-"+v, "/boot/initrd.img-"+v, "/usr/lib/modules/"+v+"/modules.dep")
+	}
+	out, ok := r.Probe(cmd, 5, "LC_ALL=C")
+	rows := strings.Split(out, "\n")
+	if !ok || len(rows) != 3*len(images) {
+		return false
+	}
+	for _, row := range rows {
+		f := strings.Fields(row)
+		if len(f) != 3 || f[1] != "0" {
+			return false
+		}
+		// stat reports the link itself by default. Require a nonempty,
+		// root-owned regular file without group or world write access.
+		mode, modeErr := strconv.ParseUint(f[0], 16, 16)
+		size, sizeErr := strconv.ParseUint(f[2], 10, 63)
+		if modeErr != nil || mode&syscall.S_IFMT != syscall.S_IFREG || mode&0022 != 0 || sizeErr != nil || size == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (k kernelImage) packages() []string {
 	if k.headers != "" {
 		return []string{k.headers, k.name}
@@ -119,30 +152,31 @@ func (k kernelImage) packages() []string {
 	return []string{k.name}
 }
 
-func kernelItems(r api.Run, sudo bool) []Item {
+func kernelItems(r api.Run, sudo, automatic bool) []Item {
 	if _, err := exec.LookPath("dpkg-query"); err != nil {
 		return nil
 	}
 	var items []Item
-	for _, k := range kernelInventory(r) {
+	for _, k := range kernelInventory(r, automatic) {
 		item := Item{Key: "kernel-" + k.name, Label: "Kernel " + strings.Join(k.packages(), " + "), Detail: "Older kernel · installed size", Bytes: k.bytes}
 		if sudo {
-			item.Apply = func() error { return k.remove(r) }
+			item.Apply = func() error { return k.remove(r, automatic) }
 		}
 		items = append(items, item)
 	}
 	return items
 }
 
-func (k kernelImage) remove(r api.Run) error {
-	if !r.Renew() {
+func (k kernelImage) remove(r api.Run, automatic bool) error {
+	// Automatic removals use only the cached ticket via sudo -n below.
+	if !automatic && !r.Renew() {
 		return errors.New("sudo unavailable")
 	}
 	packages := k.packages()
 	apt := []string{"/usr/bin/apt-get", "--simulate", "-qq", "-o", "APT::Get::Show-User-Simulation-Note=false", "-o", "APT::Get::AutomaticRemove=false", "--no-download", "remove"}
 	// Quiet simulation emits only package actions. Reject extra lines, even
 	// configuration of an unrelated package, and require the scanned version.
-	out, ok := r.Probe(append(apt, packages...), 45, "LC_ALL=C", "APT_CONFIG=/dev/null")
+	out, ok := r.Probe(append(apt, packages...), 45, "LC_ALL=C", "APT_CONFIG=")
 	var expected []string
 	for _, pkg := range packages {
 		expected = append(expected, "Remv "+pkg+" ["+k.version+"]")
@@ -153,12 +187,13 @@ func (k kernelImage) remove(r api.Run) error {
 	if !ok || !slices.Equal(actual, expected) {
 		return errors.New("APT could not confirm removal of only the selected kernel packages")
 	}
-	if !slices.Contains(kernelInventory(r), k) {
+	if !slices.Contains(kernelInventory(r, automatic), k) {
 		return errors.New("kernel inventory changed or unavailable")
 	}
 	// dpkg can refuse changed dependencies, but cannot expand the selection
 	// into a different APT removal transaction. Keep normal kernel triggers.
-	if !r.Step("Remove "+k.name, append([]string{"/usr/bin/sudo", "-n", "/usr/bin/dpkg", "--remove"}, packages...), 600, api.Options{NoRetry: true}) {
+	remove := []string{"/usr/bin/sudo", "-n", "/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/dpkg", "--remove"}
+	if !r.Step("Remove "+k.name, append(remove, packages...), 600, api.Options{NoRetry: true}) {
 		return errors.New("kernel image removal failed")
 	}
 	return nil

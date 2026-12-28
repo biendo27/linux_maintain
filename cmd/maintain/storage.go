@@ -32,7 +32,7 @@ func chooseStorage(text string, options []storage.Item) ([]storage.Item, bool) {
 }
 
 func selectStorage(r api.Run, p storage.Report) []storage.Item {
-	if len(p.Choices) == 0 || !term.IsTerminal(0) || !term.IsTerminal(1) || r.Context().Err() != nil {
+	if r.Mode() != "clean" || len(p.Choices) == 0 || !term.IsTerminal(0) || !term.IsTerminal(1) || r.Context().Err() != nil {
 		return nil
 	}
 	var selected []storage.Item

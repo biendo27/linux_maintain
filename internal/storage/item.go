@@ -1,4 +1,4 @@
-// Package storage prepares read-only storage reports and explicitly selected actions.
+// Package storage prepares read-only reports and revalidates automatic and selected actions.
 package storage
 
 import (

@@ -98,7 +98,8 @@ func TestModes(t *testing.T) {
 			}
 			for label, want := range map[string]bool{
 				"mo update":          mode == "auto" || mode == "full" || mode == "update",
-				"mo clean --dry-run": mode == "auto" || mode == "full" || mode == "clean",
+				"mo clean --dry-run": mode == "clean",
+				"Auto cleanup":       mode == "auto" || mode == "full",
 				"mo optimize":        mode == "auto" || mode == "full" || mode == "optimize",
 				"Health":             mode != "clean" && mode != "optimize",
 				"Inventory":          false,
