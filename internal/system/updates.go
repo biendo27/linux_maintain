@@ -45,12 +45,12 @@ func Packages(r api.Run, sudo bool) func() {
 			r.Record("APT upgrade", "skipped", "index refresh failed")
 		}
 	}
-	if available("flatpak") && r.Step("Flatpak", []string{"flatpak", "update", "-y"}, 1800, api.Options{Defer: true}) {
+	if available("flatpak") && refreshManager(r, "flatpak", flatpakBlocker) {
 		cleanUnusedFlatpak(r, sudo)
 	}
 	if available("snap") {
 		if sudo {
-			if r.Step("Snap", []string{"sudo", "-n", "snap", "refresh"}, 1800, api.Options{Defer: true}) {
+			if refreshManager(r, "snap", snapBlocker) {
 				storage.CleanOldSnaps(r)
 			}
 		} else {

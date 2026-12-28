@@ -14,6 +14,9 @@ type Options struct {
 	Dir                                           string
 	NoRetry, Defer, Hidden, Classify, VerifyLater bool
 	Schedule                                      string
+	// ResolveBlocker may close a verified desktop session after an explicit
+	// package error. A non-nil restore function permits exactly one retry.
+	ResolveBlocker func(session Run, output string) (restore func())
 }
 
 type Run interface {

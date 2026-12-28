@@ -100,6 +100,16 @@ func (r *Run) perform(t task) bool {
 	}
 	for {
 		code, tail := r.capture(t)
+		if code == 1 && t.opts.ResolveBlocker != nil && r.ctx.Err() == nil {
+			if restore := t.opts.ResolveBlocker(recoveryRun{r}, tail); restore != nil {
+				// Keep the update and its retry in one log and publish one
+				// final status. Never defer or repeat a desktop shutdown.
+				t.opts.NoRetry = true
+				t.attempt++
+				code, tail = r.capture(t)
+				restore()
+			}
+		}
 		delay, retry := api.RetryDelay(tail, t.attempt)
 		retry = retry && !t.opts.NoRetry && code != 0 && code != 124 && code != 126 && code != 127 && code != 130 && r.ctx.Err() == nil
 		duration := t.elapsed + time.Since(start)

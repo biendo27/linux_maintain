@@ -18,13 +18,25 @@ import (
 )
 
 func (r *Run) Probe(args []string, seconds int, env ...string) (string, bool) {
-	if r.ctx.Err() != nil {
+	return probe(r.ctx, r.home, args, seconds, env...)
+}
+
+// The package transaction still sees the original cancellation. Only the
+// bounded probes that check and restore a desktop session can outlive it.
+type recoveryRun struct{ api.Run }
+
+func (r recoveryRun) Probe(args []string, seconds int, env ...string) (string, bool) {
+	return probe(context.WithoutCancel(r.Context()), r.Home(), args, min(seconds, 10), env...)
+}
+
+func probe(parent context.Context, home string, args []string, seconds int, env ...string) (string, bool) {
+	if parent.Err() != nil {
 		return "", false
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, time.Duration(seconds)*time.Second)
+	ctx, cancel := context.WithTimeout(parent, time.Duration(seconds)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Dir = r.home
+	cmd.Dir = home
 	cmd.Env = append(os.Environ(), env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
