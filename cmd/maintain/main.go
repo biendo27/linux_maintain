@@ -148,6 +148,7 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 		}
 	}
 	var before *system.Snapshot
+	var afterRetry func()
 	managed := antigravity.Managed(r.Home())
 	if p.health && r.Context().Err() == nil {
 		before = system.Baseline(r)
@@ -171,7 +172,7 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 		}
 		switch name {
 		case "System":
-			system.Packages(r, sudo)
+			afterRetry = system.Packages(r, sudo)
 		case "Applications":
 			system.Desktop(r, sudo, antigravity.Desktop)
 		case "Developer tools":
@@ -182,6 +183,9 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 			system.Shell(r)
 		case "Health":
 			r.RetryLater()
+			if afterRetry != nil && r.Context().Err() == nil {
+				afterRetry()
+			}
 			if p.health && r.Context().Err() == nil {
 				system.Health(r, before, report)
 			}

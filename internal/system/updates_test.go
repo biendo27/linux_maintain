@@ -73,8 +73,12 @@ func (r *stageRun) Probe(cmd []string, _ int, env ...string) (string, bool) { re
 
 func TestPackages(t *testing.T) {
 	r := newStage(t, "apt", "snap", "flatpak")
+	t.Setenv("FLATPAK_SYSTEM_DIR", t.TempDir())
 	var queries []string
 	r.probe = func(cmd, env []string) (string, bool) {
+		if strings.Join(cmd, " ") == "/usr/bin/snap list --all" {
+			return "Name Version Rev Tracking Publisher Notes", true
+		}
 		if !slices.Contains(env, "LC_ALL=C.UTF-8") || !slices.Contains(env, "NO_COLOR=1") {
 			t.Fatal(env)
 		}
@@ -101,12 +105,16 @@ func TestPackages(t *testing.T) {
 	}
 	r.fail = "APT upgrade"
 	Packages(r, true)
-	if len(queries) != 0 || r.records["APT review"] != "" {
+	if len(queries) != 0 || r.records["APT review"] != "" || r.cmds["APT autoclean"] != "" {
 		t.Fatal("review without a successful upgrade", queries, r.records)
 	}
 	r.fail = ""
 	Packages(r, true)
 	review := r.metrics["APT review"]
+	if r.cmds["APT autoclean"] != "sudo -n apt-get autoclean" || !r.opts["APT autoclean"].NoRetry ||
+		slices.Index(r.names, "APT autoclean") <= slices.Index(r.names, "APT upgrade") {
+		t.Fatal(r.cmds, r.names)
+	}
 	if !slices.Equal(queries, []string{"apt-get --simulate autoremove", "apt list ?obsolete"}) || r.records["APT review"] != "ok" || review["autoremove_candidates"] != 2 || review["obsolete"] != 1 {
 		t.Fatal(queries, r.records, review)
 	}
@@ -115,6 +123,55 @@ func TestPackages(t *testing.T) {
 	}
 	if !r.opts["APT upgrade"].NoRetry || !r.opts["Snap"].Defer || !r.opts["Flatpak"].Defer || !strings.Contains(r.cmds["APT upgrade"], "Acquire::Retries=3") {
 		t.Fatal(r.cmds, r.opts)
+	}
+}
+
+func TestPackageCleanupAfterDeferredRefresh(t *testing.T) {
+	for _, manager := range []string{"Snap", "Flatpak"} {
+		for _, final := range []string{"failed", "ok"} {
+			t.Run(manager+"/"+final, func(t *testing.T) {
+				t.Setenv("FLATPAK_SYSTEM_DIR", t.TempDir())
+				t.Setenv("FLATPAK_USER_DIR", "")
+				t.Setenv("XDG_DATA_HOME", "")
+				r := newStage(t, strings.ToLower(manager))
+				flatpakRepoFixture(t, filepath.Join(r.Home(), ".local/share/flatpak"))
+				scans := 0
+				r.probe = func(cmd, env []string) (string, bool) {
+					if strings.Join(cmd, " ") != "/usr/bin/snap list --all" {
+						t.Fatal(cmd)
+					}
+					scans++
+					return "Name Version Rev Tracking Publisher Notes", true
+				}
+				r.fail, r.records[manager] = manager, "retry"
+				after := Packages(r, true)
+				if scans != 0 || len(r.names) != 1 {
+					t.Fatal("cleanup before retry", r.names)
+				}
+				r.records[manager] = final
+				after()
+				if (scans == 1) != (final == "ok" && manager == "Snap") ||
+					(r.cmds["Flatpak unused (user)"] != "") != (final == "ok" && manager == "Flatpak") {
+					t.Fatal(manager, final, scans, r.names)
+				}
+			})
+		}
+	}
+}
+
+func TestManagerVersionChecks(t *testing.T) {
+	r := newStage(t, "apt", "snap", "flatpak")
+	r.probe = func(cmd, env []string) (string, bool) {
+		value, ok := map[string]string{
+			"apt --version":     "apt 3.0.4 (amd64)",
+			"snap version":      "snap 2.78\nsnapd 2.78\nseries 16",
+			"flatpak --version": "Flatpak 1.16.6",
+		}[strings.Join(cmd, " ")]
+		return value, ok
+	}
+	v := Baseline(r).versions
+	if v["APT"] != "3.0.4" || v["Snap"] != "2.78" || v["Flatpak"] != "1.16.6" {
+		t.Fatal(v)
 	}
 }
 

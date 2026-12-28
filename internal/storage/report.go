@@ -44,7 +44,10 @@ func Scan(r api.Run, dir string, sudo bool) Report {
 	}()
 	result.add(cacheItems(r.Context(), r.Home()))
 	result.add(orcaItems(r))
-	result.add(snapItems(r, sudo))
+	// Update modes process revisions after a successful Snap refresh.
+	if r.Mode() == "clean" {
+		result.add(snapItems(r, sudo))
+	}
 	result.add(kernelItems(r, sudo))
 	result.add(appItems(r))
 	result.add(flatpakItems(r))

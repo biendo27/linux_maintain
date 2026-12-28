@@ -67,7 +67,17 @@ For Debian packages, the updater checks ownership, hold status, package name, ar
 
 For Vicinae and Ollama, GNU `mv --exchange --no-copy` and a filesystem supporting atomic exchanges are required. The updater stages each verified release before replacing the installed files. If verification fails, it attempts to restore the previous files and service state. If restoration fails, the error identifies the retained backup directory. Unsupported layouts and missing verification data are reported for review. Only recognized installations are eligible.
 
-### Firmware and APT
+### Package managers and firmware
+
+On Debian, `apt upgrade` covers the installed `apt`, `snapd` and `flatpak` packages when an eligible version is available from configured sources. `snap refresh` also updates the separate `snapd` snap where installed. Flatpak updates applications and runtimes. The health check compares the installed CLI versions before and after updates.
+
+Every default, `--update` and `--full` run cleans up after each successful package manager update, including a successful deferred retry. These steps run independently of the weekly schedule.
+
+| Manager | Automatic cleanup |
+| --- | --- |
+| APT | `apt-get autoclean` clears downloaded package files no longer available from configured sources. Installed packages and kernels stay in place. |
+| Flatpak | `uninstall --unused` asks Flatpak to remove unused references from existing default user and system installations. System cleanup requires sudo. Keeps application data and respects runtime pins. |
+| Snap | For a single newer active revision, remove older disabled revisions individually with `snap remove --revision`. This **discards each old revision's data and rollback option**. The updater checks the mount with `fuser`, then checks the revision list again. It skips busy or unverified mounts, local builds, held snaps, broken states and apparent rollbacks. |
 
 When `fwupdmgr` is installed, every run checks local firmware metadata, including `--clean`, `--optimize` and `--check`. History and dry runs skip the query. The summary reports available updates for manual review with `fwupdmgr get-updates`. The check never refreshes metadata or installs firmware.
 
@@ -83,7 +93,7 @@ The weekly review separates three groups.
 * **Optional.** Enter individual numbers separated by commas, check the selected names, then type `yes` to confirm permanent removal. Press Enter to skip. Invalid input, a non-interactive session and `-y` cannot authorize removal. Each operation rechecks its target before acting. Skipping these items still permits automatic cache maintenance.
 * **Report only.** Usage includes models, Codex runtimes, Aube tool versions, browser binaries and application data. Possible duplicate installations and leftover profiles are hints based on installed packages, known aliases and common executable paths. Custom installations can be missed. No profile, model or runtime is removed by this review.
 
-The optional list can include disabled Snap revisions with an active counterpart, older Debian kernel images with matching flavour headers and obsolete Orca installers that are no longer pending. Removing a Snap revision discards its revision data and rollback option. Kernel checks retain the running image and two newest releases of the same flavour. Held packages and mismatched headers are excluded. APT must simulate exactly the selected package set before dpkg can remove it. Shared headers are preserved.
+The optional list can include older Debian kernel images with matching flavour headers and obsolete Orca installers that are no longer pending. With `--clean`, it can also include disabled Snap revisions with an active counterpart. Removing a Snap revision discards its revision data and rollback option. Kernel checks retain the running image and two newest releases of the same flavour. Held packages and mismatched headers are excluded. APT must simulate exactly the selected package set before dpkg can remove it. Shared headers are preserved.
 
 For the default user Flatpak repository, a Linux build with cgo and a compatible `libostree-1.so.1` can measure objects unreachable from current references. A user repository without deployed applications, runtimes or static deltas can offer native pruning. This also expires stale repository temporary data. The command locks the repository and checks the preview again before pruning. Unverified repository usage is excluded from savings. The system repository is never pruned by this action.
 

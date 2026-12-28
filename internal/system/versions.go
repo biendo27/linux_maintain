@@ -18,6 +18,9 @@ type tool struct {
 }
 
 var probes = []tool{
+	{"APT", []string{"apt", "--version"}},
+	{"Flatpak", []string{"flatpak", "--version"}},
+	{"Snap", []string{"snap", "version"}},
 	{"Node", []string{"node", "--version"}},
 	{"npm", []string{"npm", "--version"}},
 	{"uv", []string{"uv", "--version"}},

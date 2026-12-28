@@ -23,6 +23,9 @@ Update software, maintain caches when due, and check system health.
   -h, --help      Show this help
 
 Use --clean --dry-run to inspect storage without deleting files.
+Updates remove obsolete APT downloads, unused Flatpak runtimes and eligible
+old Snap revisions including their revision data after a successful refresh.
+Save your work first. To skip automatic app closing, set MAINTAIN_CLOSE_APPS=0.
 Every run checks local firmware metadata if fwupdmgr is installed.
 History and dry runs skip this check. Firmware installation is always manual.
 Press v to switch views, PgUp/PgDn to browse the live log and End to follow it.

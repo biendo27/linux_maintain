@@ -8,6 +8,7 @@ import (
 
 	"github.com/biendo27/linux_maintain/internal/antigravity"
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/appsession"
 	"github.com/biendo27/linux_maintain/internal/state"
 	"github.com/biendo27/linux_maintain/internal/storage"
 	"github.com/biendo27/linux_maintain/internal/system"
@@ -82,7 +83,10 @@ func (p plan) preview(r api.Run) {
 		if installed("mo") {
 			row("Cleanup", "mo clean --dry-run · mo clean only after typing yes")
 		}
-		row("Storage", "APT autoclean · npm verify · pnpm and uv prune · local inventory")
+		row("Storage", "npm verify · pnpm and uv prune · local inventory")
+		if !p.update && installed("apt") {
+			row("APT cache", "APT autoclean")
+		}
 		if r.Mode() == "clean" {
 			for _, line := range storage.Scan(r, state.Directory(r.Home()), true).Lines() {
 				fmt.Println("  " + line)
@@ -103,9 +107,21 @@ func (p plan) preview(r api.Run) {
 		}
 		row("System", managers)
 		if installed("apt") {
+			row("APT upgrade", "Includes installed apt, snapd and flatpak packages · autoclean after success")
 			row("APT review", "After upgrade succeeds · unused dependencies and packages without a source")
 		}
+		if installed("flatpak") {
+			row("Flatpak cleanup", "Remove unused runtimes after update · keep app data")
+		}
+		if installed("snap") {
+			row("Snap cleanup", "After refresh remove idle older disabled revisions and their revision data")
+		}
 		row("Applications", "Antigravity · scrcpy · Claude Code · "+strings.Join(system.ExtraApps(), " · "))
+		if appsession.AutoClose() {
+			row("App sessions", "Close supported apps for verified updates · save your work first")
+		} else {
+			row("App sessions", "Automatic closing disabled")
+		}
 		dev := tools("mise", "npm", "pnpm", "yarn", "pipx", "dart")
 		if dev == "" {
 			dev = "No tools found"
@@ -145,6 +161,9 @@ func (p plan) maintain(r api.Run, sudo bool) {
 		}
 		cleanMole(r)
 		cmd := []string{r.Binary(), "__maintenance", "weekly"}
+		if p.update {
+			cmd = append(cmd, "--updating")
+		}
 		if !sudo {
 			cmd = append(cmd, "--no-sudo")
 		}

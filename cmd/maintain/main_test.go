@@ -127,6 +127,18 @@ func TestDryRunWithRecentSchedule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Storage previews can inventory installed apps but must never change them.
+	for _, tool := range []string{"flatpak", "snap"} {
+		body := `#!/bin/sh
+case "$*" in
+  list|"list --app --columns=application") exit 0 ;;
+  *) echo "$*" >> "$HOME/calls"; exit 1 ;;
+esac
+`
+		if err := os.WriteFile(filepath.Join(f.bin, tool), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.MkdirAll(f.dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +164,11 @@ func TestDryRunWithRecentSchedule(t *testing.T) {
 				out := f.invoke(t, 0, args...)
 				if strings.Contains(out, "antigravity-tools") {
 					t.Fatal("unexpected application in preview", out)
+				}
+				for _, item := range []string{"App sessions", "Flatpak cleanup", "Snap cleanup", "APT upgrade"} {
+					if strings.Contains(out, item) != want {
+						t.Errorf("%s missing or unexpected for %s", item, mode)
+					}
 				}
 				if strings.Count(out, "Firmware") != 1 || strings.Contains(out, "APT review") != want {
 					t.Errorf("run %d: unexpected firmware or APT preview\n%s", run, out)

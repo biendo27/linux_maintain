@@ -20,6 +20,7 @@ type inventory struct {
 	environment      []string
 	out, diagnostics io.Writer
 	failed           bool
+	updating         bool
 }
 
 func maintenanceEnv() []string {
@@ -81,8 +82,10 @@ func (m *inventory) clean(tool, label string, args ...string) {
 }
 
 func (m *inventory) weekly(check, noSudo, mole bool) {
-	m.step("flatpak", "Flatpak", m.flatpak)
-	m.step("snap", "Snap", m.snaps)
+	if !m.updating {
+		m.step("flatpak", "Flatpak", m.flatpak)
+		m.step("snap", "Snap", m.snaps)
+	}
 	m.step("docker", "Docker", m.docker)
 	if available("ak") {
 		fmt.Fprintln(m.out, "AgentKit: cache preserved, no verified rollback-safe prune")
@@ -91,7 +94,9 @@ func (m *inventory) weekly(check, noSudo, mole bool) {
 		if available("/usr/bin/snap") {
 			m.step("/usr/bin/sudo", "Snap retention", m.retention)
 		}
-		if mole {
+		if m.updating {
+			fmt.Fprintln(m.out, "APT autoclean scheduled after successful upgrade")
+		} else if mole {
 			fmt.Fprintln(m.out, "APT autoclean delegated to Mole")
 		} else {
 			m.clean("/usr/bin/apt-get", "APT autoclean", "/usr/bin/sudo", "-n", "/usr/bin/apt-get", "autoclean")
@@ -121,7 +126,7 @@ func Maintenance(ctx context.Context, args []string) error {
 		}
 		return err
 	}
-	var weekly, check, noSudo, mole bool
+	var weekly, check, noSudo, mole, updating bool
 	for _, arg := range args {
 		switch arg {
 		case "--check-only":
@@ -130,6 +135,8 @@ func Maintenance(ctx context.Context, args []string) error {
 			noSudo = true
 		case "--mole-cleaned":
 			mole = true
+		case "--updating":
+			updating = true
 		case "weekly":
 			if weekly {
 				return errors.New("multiple maintenance periods")
@@ -143,7 +150,7 @@ func Maintenance(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	m := inventory{ctx: ctx, home: home, environment: maintenanceEnv(), out: os.Stdout, diagnostics: os.Stderr}
+	m := inventory{ctx: ctx, home: home, environment: maintenanceEnv(), out: os.Stdout, diagnostics: os.Stderr, updating: updating}
 	if !weekly {
 		return errors.New("missing maintenance period")
 	}

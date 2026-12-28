@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/storage"
 )
 
 func available(name string) bool { _, err := exec.LookPath(name); return err == nil }
@@ -20,7 +21,8 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
-func Packages(r api.Run, sudo bool) {
+// Packages returns a follow-up for updates whose final retry was deferred.
+func Packages(r api.Run, sudo bool) func() {
 	r.Heading("System packages")
 	if available("apt") {
 		if !sudo {
@@ -36,20 +38,32 @@ func Packages(r api.Run, sudo bool) {
 				"-o", "Dpkg::Progress-Fancy=0", "-o", "Dpkg::Options::=--force-confold", "-o", "Acquire::Retries=3",
 				"-o", "Acquire::https::Timeout=45", "-o", "Acquire::http::Timeout=45", "upgrade", "-y",
 			}, 7200, api.Options{NoRetry: true, TerminalOutput: true}) {
+				r.Step("APT autoclean", []string{"sudo", "-n", "apt-get", "autoclean"}, 300, api.Options{NoRetry: true})
 				reviewAPT(r)
 			}
 		} else {
 			r.Record("APT upgrade", "skipped", "index refresh failed")
 		}
 	}
-	if available("flatpak") {
-		r.Step("Flatpak", []string{"flatpak", "update", "-y"}, 1800, api.Options{Defer: true})
+	if available("flatpak") && r.Step("Flatpak", []string{"flatpak", "update", "-y"}, 1800, api.Options{Defer: true}) {
+		cleanUnusedFlatpak(r, sudo)
 	}
 	if available("snap") {
 		if sudo {
-			r.Step("Snap", []string{"sudo", "-n", "snap", "refresh"}, 90, api.Options{Defer: true})
+			if r.Step("Snap", []string{"sudo", "-n", "snap", "refresh"}, 1800, api.Options{Defer: true}) {
+				storage.CleanOldSnaps(r)
+			}
 		} else {
 			r.Record("Snap", "skipped", "no sudo")
+		}
+	}
+	flatpak, snap := r.Status("Flatpak") == "retry", sudo && r.Status("Snap") == "retry"
+	return func() {
+		if flatpak && r.Status("Flatpak") == "ok" {
+			cleanUnusedFlatpak(r, sudo)
+		}
+		if snap && r.Status("Snap") == "ok" {
+			storage.CleanOldSnaps(r)
 		}
 	}
 }
