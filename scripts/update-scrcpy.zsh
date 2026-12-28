@@ -28,5 +28,16 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse 'FETCH_HEAD^{commit}')" ]]; th
   print -u2 "scrcpy checkout differs from v$latest, installation skipped"
   return 1
 fi
-./install_release.sh || return 1
+# The upstream build calls plain sudo at the end. Scope noninteractive
+# authentication to this one invocation without editing the checkout.
+local guard
+guard=$(mktemp -d) || return 1
+{
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/sudo -n "$@"' > "$guard/sudo" || return 1
+  chmod 0700 "$guard/sudo" || return 1
+  PATH="$guard:$PATH" ./install_release.sh || return 1
+} always {
+  rm -f -- "$guard/sudo"
+  rmdir -- "$guard"
+}
 scrcpy --version | awk -v expected="$latest" 'NR == 1 {ok = ($2 == expected)} END {exit !ok}'

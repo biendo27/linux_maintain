@@ -140,8 +140,10 @@ func (p plan) perform(r *runner.Run, verbose bool) {
 	defer r.Finish()
 	sudo := false
 	if p.privileged() {
-		sudo = r.Renew()
+		sudo = r.Authenticate()
 		if sudo {
+			stopRenewal := r.KeepSudo()
+			defer stopRenewal()
 			r.Record("sudo authentication", "ok", "")
 		} else {
 			r.Record("sudo authentication", "failed", "privileged steps will be skipped", api.Fields{"reason": "sudo_required"})

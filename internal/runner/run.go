@@ -76,14 +76,21 @@ func (r *Run) Status(name string) string {
 }
 func (r *Run) Tail(name string) string { r.mu.Lock(); defer r.mu.Unlock(); return r.tails[name] }
 func (r *Run) Renew() bool {
+	_, ok := r.Probe([]string{"sudo", "-n", "-v"}, 10)
+	return ok
+}
+
+// Authenticate is the only interactive sudo request. An expired or revoked
+// ticket later in the run skips privileged work instead of prompting again.
+func (r *Run) Authenticate() bool {
 	if _, err := exec.LookPath("sudo"); err != nil {
 		return false
 	}
-	ok := false
+	ok := r.Renew()
+	if ok || !term.IsTerminal(0) {
+		return ok
+	}
 	r.Pause(func() {
-		if _, ok = r.Probe([]string{"sudo", "-n", "-v"}, 10); ok || !term.IsTerminal(0) {
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.ctx, 100*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "sudo", "-v")
@@ -93,6 +100,35 @@ func (r *Run) Renew() bool {
 		ok = cmd.Run() == nil
 	})
 	return ok
+}
+
+// Keep the session's cached sudo ticket alive only while maintenance runs.
+func (r *Run) KeepSudo() func() {
+	return r.keepSudo(time.Minute)
+}
+
+func (r *Run) keepSudo(interval time.Duration) func() {
+	ctx, cancel := context.WithCancel(r.ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(interval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				probe, stop := context.WithTimeout(ctx, 10*time.Second)
+				err := exec.CommandContext(probe, "sudo", "-n", "-v").Run()
+				stop()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 func (r *Run) Due(key string, days int) bool {

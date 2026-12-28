@@ -203,10 +203,18 @@ if [[ -z "$MANAGED_VERSION" ]] && (( ICONS_ONLY == 0 && ASSUME_YES )) && [[ -n "
   die "close the selected Antigravity app before updating; running sessions were left untouched"
 fi
 
-# Ensure we can sudo (will prompt for password once, cached for the run).
+# A managed run has already authenticated. Never open a second prompt,
+# including when the original ticket has been revoked.
+as_root() {
+  if [[ -n "$MANAGED_VERSION" ]]; then
+    sudo -n "$@"
+  else
+    sudo "$@"
+  fi
+}
 if (( ! USER_INSTALL && EUID != 0 )); then
   log "this script needs sudo for /opt, /usr/local/bin, and removing the old deb"
-  sudo -v || die "sudo authentication failed"
+  as_root -v || die "sudo authentication failed"
 fi
 
 # ---------- download (or accept local) ----------
@@ -313,6 +321,7 @@ extract_to() {
   local tarball="$1" dest="$2" executable="$3" staging previous
   log "installing to $dest"
   local -a prefix=(sudo)
+  if [[ -n "${MANAGED_VERSION:-}" ]]; then prefix+=(-n); fi
   if (( USER_INSTALL )); then prefix=(); fi
   staging="$("${prefix[@]}" mktemp -d "${dest}.new.XXXXXX")"
   previous="${staging}.previous"
@@ -385,11 +394,11 @@ if (( ! ICONS_ONLY )); then
 # ---------- symlinks ----------
 log "creating /usr/local/bin symlinks"
 if (( SKIP_HUB == 0 )); then
-  sudo ln -sfn /opt/antigravity/antigravity /usr/local/bin/antigravity
+  as_root ln -sfn /opt/antigravity/antigravity /usr/local/bin/antigravity
   ok "/usr/local/bin/antigravity -> /opt/antigravity/antigravity"
 fi
 if (( SKIP_IDE == 0 )); then
-  sudo ln -sfn /opt/antigravity-ide/bin/antigravity-ide /usr/local/bin/antigravity-ide
+  as_root ln -sfn /opt/antigravity-ide/bin/antigravity-ide /usr/local/bin/antigravity-ide
   ok "/usr/local/bin/antigravity-ide -> /opt/antigravity-ide/bin/antigravity-ide"
 fi
 fi  # end ICONS_ONLY guard
@@ -407,7 +416,7 @@ install_icons() {
   if (( SKIP_HUB == 0 )) && [[ -f /opt/antigravity/resources/app.asar ]]; then
     log "extracting Hub icon from app.asar"
     if helper icon /opt/antigravity/resources/app.asar "$tmpdir/antigravity.png"; then
-      sudo install -D -m 0644 "$tmpdir/antigravity.png" /usr/share/pixmaps/antigravity.png
+      as_root install -D -m 0644 "$tmpdir/antigravity.png" /usr/share/pixmaps/antigravity.png
       ok "installed /usr/share/pixmaps/antigravity.png"
     else
       warn "could not extract Hub icon from app.asar — Hub will show a generic icon"
@@ -415,7 +424,7 @@ install_icons() {
   fi
 
   if (( SKIP_IDE == 0 )) && [[ -f /opt/antigravity-ide/resources/app/resources/linux/code.png ]]; then
-    sudo install -D -m 0644 \
+    as_root install -D -m 0644 \
       /opt/antigravity-ide/resources/app/resources/linux/code.png \
       /usr/share/pixmaps/antigravity-ide.png
     ok "installed /usr/share/pixmaps/antigravity-ide.png"
@@ -423,7 +432,7 @@ install_icons() {
 
   # Refresh DE caches so icons appear without a logout.
   if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d /usr/share/icons/hicolor ]]; then
-    sudo gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
+    as_root gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
   fi
   for k in kbuildsycoca6 kbuildsycoca5; do
     if command -v "$k" >/dev/null 2>&1; then
@@ -439,8 +448,8 @@ log "writing desktop entries"
 
 write_desktop() {
   local path="$1" content="$2"
-  echo "$content" | sudo tee "$path" >/dev/null
-  sudo chmod 0644 "$path"
+  echo "$content" | as_root tee "$path" >/dev/null
+  as_root chmod 0644 "$path"
 }
 
 if (( SKIP_HUB == 0 )); then
@@ -485,7 +494,7 @@ Keywords=antigravity;ide;editor;"
 fi
 
 if command -v update-desktop-database >/dev/null; then
-  sudo update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+  as_root update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
   ok "desktop database updated"
 fi
 
