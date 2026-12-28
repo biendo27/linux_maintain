@@ -16,6 +16,44 @@ func fixtureAsset(a app, filename string, data []byte) asset {
 	return asset{URL: "https://github.com/" + repos[a.name] + "/releases/download/v2.0.0/" + filename, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}
 }
 
+func TestOllamaPrefetchedArchive(t *testing.T) {
+	for _, scenario := range []string{"valid", "stale", "linked", "oversized"} {
+		t.Run(scenario, func(t *testing.T) {
+			var out bytes.Buffer
+			a := bundleFixture(t, "ollama", &out)
+			const filename = "ollama-linux-amd64.tar.zst"
+			src := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "update-all", "ollama", filename)
+			if err := os.MkdirAll(filepath.Dir(src), 0700); err != nil {
+				t.Fatal(err)
+			}
+			body := "original"
+			if scenario == "stale" {
+				body = "altered"
+			} else if scenario == "oversized" {
+				body = "original+more"
+			}
+			if err := os.WriteFile(src, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "linked" {
+				if err := os.Link(src, src+".keep"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			executable(t, a.bin, "curl", "exit 4")
+			item := fixtureAsset(a, filename, []byte("original"))
+			got, err := a.githubAsset("2.0.0", []asset{item}, filename, 8)
+			if scenario == "valid" {
+				if err != nil || file(src) || verifyDigest(got, item.Digest) != nil || strings.Contains(out.String(), "Downloading") {
+					t.Fatal(got, err, out.String())
+				}
+			} else if err == nil || !strings.Contains(out.String(), "Downloading") || file(src) != (scenario != "stale") {
+				t.Fatal(scenario, got, err, out.String())
+			}
+		})
+	}
+}
+
 func TestBundleReleaseGuards(t *testing.T) {
 	for _, name := range []string{"vicinae", "ollama"} {
 		for _, scenario := range []string{"check-only", "duplicate", "untrusted", "missing", "busy", "checksum", "custom"} {
@@ -109,7 +147,17 @@ func TestOllamaLayerSelection(t *testing.T) {
 		t.Fatal(err, names)
 	}
 	data := [][]byte{
-		ollamaLayer(t, map[string]string{"./bin/ollama": "#!/bin/sh\necho client version is 2.0.0\n", "./lib/ollama/GO_LICENSE": "license", "./lib/ollama/llama-server": "runner", "./lib/ollama/libggml.so": "cpu", "./lib/ollama/cuda_v13/lib.so": "cuda", "./lib/ollama/vulkan/lib.so": "vulkan"}),
+		ollamaLayer(t, map[string]string{
+			"./bin/ollama":                     "#!/bin/sh\necho client version is 2.0.0\n",
+			"./lib/ollama/GO_LICENSE":          "license",
+			"./lib/ollama/CPP_HTTPLIB_LICENSE": "license",
+			"./lib/ollama/XGRAMMAR_NOTICE":     "notice",
+			"./lib/ollama/llama-quantize":      "tool",
+			"./lib/ollama/llama-server":        "runner",
+			"./lib/ollama/libggml.so":          "cpu",
+			"./lib/ollama/cuda_v13/lib.so":     "cuda",
+			"./lib/ollama/vulkan/lib.so":       "vulkan",
+		}),
 		ollamaLayer(t, map[string]string{"lib/ollama/mlx_cuda_v13/lib.so": "mlx", "lib/ollama/include/header.h": "header"}),
 	}
 	var assets []asset
@@ -138,5 +186,19 @@ cp "$2.raw" "$2"`)
 	}
 	if err := preserveBackends(a.root, filepath.Join(target, "lib/ollama")); err == nil {
 		t.Fatal("lost Vulkan support")
+	}
+}
+
+func TestOllamaBundlesRejectsUserData(t *testing.T) {
+	for _, name := range []string{"models/manifest", "config/settings.json", "custom/extension.so", "settings.json", "CUSTOM_LICENSE", "CUSTOM_NOTICE", "llama-custom", "GO_LICENSE/data"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			executable(t, root, "libggml-base.so", "exit 1")
+			executable(t, root, name, "exit 1")
+			top, _, _ := strings.Cut(name, "/")
+			if _, err := ollamaBundles(root); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%q", top)) {
+				t.Fatalf("expected a diagnostic naming %q, got %v", top, err)
+			}
+		})
 	}
 }

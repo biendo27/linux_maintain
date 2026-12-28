@@ -41,6 +41,16 @@ func (a app) githubAsset(latest string, assets []asset, filename string, limit i
 	timeout := "240"
 	if a.name == "ollama" {
 		timeout = "1200"
+		if takeOllamaArchive(path, limit) {
+			if verifyDigest(path, item.Digest) == nil {
+				fmt.Fprintln(a.out, "Verified local archive "+filename)
+				return path, nil
+			}
+			// An older or interrupted download must never reach extraction.
+			if err := os.Remove(path); err != nil {
+				return "", err
+			}
+		}
 	}
 	fmt.Fprintln(a.out, "Downloading "+filename)
 	if err := a.fetch(item.URL, path, strconv.FormatInt(limit, 10), timeout); err != nil {
@@ -50,6 +60,25 @@ func (a app) githubAsset(latest string, assets []asset, filename string, limit i
 		return "", err
 	}
 	return path, nil
+}
+
+// Consume a predownloaded archive once. Rename into private staging so the
+// normal extraction and cancellation paths also clean up these large files.
+func takeOllamaArchive(dest string, limit int64) bool {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return false
+	}
+	src := filepath.Join(cache, "update-all", "ollama", filepath.Base(dest))
+	if resolved, err := filepath.EvalSymlinks(src); err != nil || resolved != src {
+		return false
+	}
+	var st unix.Stat_t
+	if unix.Lstat(src, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG ||
+		st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 || st.Size > limit {
+		return false
+	}
+	return unix.Renameat2(unix.AT_FDCWD, src, unix.AT_FDCWD, dest, unix.RENAME_NOREPLACE) == nil
 }
 
 func (a app) bundleNames() ([]string, error) {
@@ -74,6 +103,19 @@ func (a app) bundleNames() ([]string, error) {
 	return ollamaBundles(a.root)
 }
 
+// These top-level files ship with the Linux runtime. Match exact names so
+// arbitrary executables or user-created notices never qualify for removal.
+func ollamaRuntimeFile(name string) bool {
+	switch name {
+	case "llama-server", "ollama_llama_server", "llama-quantize",
+		"CPP_HTTPLIB_LICENSE", "DLPACK_LICENSE", "FMT_LICENSE", "GO_LICENSE",
+		"LLAMA_CPP_LICENSE", "LLAMA_CPP_VENDORS_LICENSE", "MLX_C_LICENSE",
+		"MLX_LICENSE", "PICOJSON_LICENSE", "XGRAMMAR_LICENSE", "XGRAMMAR_NOTICE":
+		return true
+	}
+	return false
+}
+
 // Preserve add-ons that upstream distributes separately. Refuse to swap
 // a directory that may contain models, configuration or other user data.
 func ollamaBundles(root string) ([]string, error) {
@@ -91,14 +133,14 @@ func ollamaBundles(root string) ([]string, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() {
-			if name == "GO_LICENSE" || name == "llama-server" || name == "ollama_llama_server" {
+			if entry.Type().IsRegular() && ollamaRuntimeFile(name) {
 				continue
 			}
 			if strings.HasPrefix(name, "lib") && strings.Contains(name, ".so") {
 				library = library || strings.HasPrefix(name, "libggml")
 				continue
 			}
-			return nil, errors.New("unexpected files in Ollama library directory")
+			return nil, fmt.Errorf("unexpected file %q in Ollama library directory", name)
 		}
 		var add string
 		switch {
@@ -111,7 +153,7 @@ func ollamaBundles(root string) ([]string, error) {
 		case strings.HasPrefix(name, "cuda_v"), name == "vulkan", name == "include":
 			continue
 		default:
-			return nil, errors.New("unexpected directory in Ollama installation")
+			return nil, fmt.Errorf("unexpected directory %q in Ollama installation", name)
 		}
 		filename := base + "-" + add + ".tar.zst"
 		if !slices.Contains(names, filename) {

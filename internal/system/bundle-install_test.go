@@ -12,6 +12,7 @@ import (
 func bundleFixture(t *testing.T, name string, buf *bytes.Buffer) app {
 	t.Helper()
 	a := orca(t, buf)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(a.work, "cache"))
 	a.name = name
 	executable(t, a.bin, "mv", "echo --exchange --no-copy")
 	a.root = filepath.Join(a.work, "prefix/lib", name)
