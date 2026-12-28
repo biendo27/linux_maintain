@@ -20,6 +20,8 @@ func TestAppRequiresVerifiedInstallation(t *testing.T) {
 		{"Skipped (APT would change other packages or skip upgrade)", "skipped", "apt_plan"},
 		{"Skipped (unsupported Discord architecture)", "skipped", "unsupported_arch"},
 		{"Skipped (app running or process visibility limited)", "notice", "in_use"},
+		{"Skipped (automatic app closing disabled)", "notice", "in_use"},
+		{"Skipped (app did not close)", "notice", "in_use"},
 		{"Skipped (Ollama in use)", "notice", "in_use"},
 		{"Skipped (Vicinae app running or process visibility limited)", "notice", "in_use"},
 		{"Skipped (installation or service state changed)", "notice", "state_changed"},

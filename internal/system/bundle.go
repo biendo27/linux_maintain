@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/biendo27/linux_maintain/internal/appsession"
 )
 
 func (a app) manualBundle(reason string) {
@@ -36,6 +38,10 @@ func (a app) bundleReady() (active, ready bool) {
 	if err != nil {
 		fmt.Fprintln(a.out, err)
 		a.manualBundle("cannot verify the system service is idle")
+		return false, false
+	}
+	if active && !appsession.AutoClose() {
+		fmt.Fprintln(a.out, "Skipped (automatic app closing disabled)")
 		return false, false
 	}
 	return active, true

@@ -11,6 +11,7 @@ set -euo pipefail
 
 # ---------- defaults ----------
 ASSUME_YES=0
+MANAGED_VERSION=""
 DO_BACKUP=0
 KEEP_DOWNLOADS=0
 DOWNLOAD_DIR="${TMPDIR:-/tmp}/antigravity-dl"
@@ -75,6 +76,7 @@ EOF
 while (( $# )); do
   case "$1" in
     -y|--yes) ASSUME_YES=1 ;;
+    --managed-update) MANAGED_VERSION="${2:?missing release version}"; shift ;;
     -b|--backup) DO_BACKUP=1 ;;
     -k|--keep-downloads) KEEP_DOWNLOADS=1 ;;
     -d|--download-dir) DOWNLOAD_DIR="${2:?missing dir}"; shift ;;
@@ -92,6 +94,14 @@ while (( $# )); do
 done
 
 (( SKIP_HUB == 0 || SKIP_IDE == 0 )) || die "--only-hub and --only-ide cannot be combined"
+
+# Only the maintenance command passes a release it has already compared.
+if [[ -n "$MANAGED_VERSION" ]]; then
+  (( ASSUME_YES && SKIP_HUB + SKIP_IDE == 1 && ! CHECK_ONLY && ! ICONS_ONLY )) ||
+    die "managed updates require one selected application"
+  [[ -z "$LOCAL_HUB$LOCAL_IDE" && "$MANAGED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "managed updates require a stable upstream release"
+fi
 
 confirm() {
   (( ASSUME_YES )) && return 0
@@ -167,7 +177,8 @@ if (( ICONS_ONLY == 0 )) && { (( SKIP_HUB == 0 && ${#LOCAL_HUB} == 0 )) || (( SK
   discover_urls
 fi
 
-# Refuse unattended updates before downloading or touching a running app.
+# Standalone unattended installs refuse running apps. Managed updates wait
+# until the unprivileged helper has validated the staged release.
 RUNNING_PATTERN='/(usr/share|opt)/antigravity(-ide)?/'
 (( SKIP_HUB )) && RUNNING_PATTERN='/(usr/share|opt)/antigravity-ide/'
 (( SKIP_IDE )) && RUNNING_PATTERN='/(usr/share|opt)/antigravity/'
@@ -188,7 +199,7 @@ running_apps() {
   fi
 }
 
-if (( ICONS_ONLY == 0 && ASSUME_YES )) && [[ -n "$(running_apps)" ]]; then
+if [[ -z "$MANAGED_VERSION" ]] && (( ICONS_ONLY == 0 && ASSUME_YES )) && [[ -n "$(running_apps)" ]]; then
   die "close the selected Antigravity app before updating; running sessions were left untouched"
 fi
 
@@ -242,8 +253,9 @@ fi  # end ICONS_ONLY guard around downloads
 if (( ICONS_ONLY == 0 )); then
 # ---------- stop running instances ----------
 log "checking for running antigravity processes"
-RUNNING_PIDS="$(running_apps)"
-if [[ -n "$RUNNING_PIDS" ]]; then
+if [[ -n "$MANAGED_VERSION" ]]; then
+  log "checking the selected session after release validation"
+elif RUNNING_PIDS="$(running_apps)" && [[ -n "$RUNNING_PIDS" ]]; then
   (( ASSUME_YES == 0 )) || die "close the selected Antigravity app before updating; running sessions were left untouched"
   warn "antigravity is currently running (PIDs: $(tr '\n' ' ' <<<"$RUNNING_PIDS"))"
   if confirm "Kill running antigravity processes?"; then
@@ -284,6 +296,7 @@ fi
 if (( USER_INSTALL )); then
   mkdir -p "$APP_ROOT"
 elif grep -q '^ii' < <(dpkg -l antigravity 2>/dev/null); then
+  [[ -z "$MANAGED_VERSION" ]] || die "resolve the legacy deb installation before a managed update"
   log "legacy 'antigravity' deb package is installed"
   if confirm "Remove it with 'apt remove --purge antigravity'?"; then
     sudo apt-get remove --purge -y antigravity
@@ -323,7 +336,7 @@ extract_to() {
   if (( USER_INSTALL )); then
     find "$staging" -type f -perm /6000 -exec chmod ug-s {} +
     chmod 0755 "$staging"
-    if ! helper publish "$staging" "$dest"; then
+    if ! helper publish "$staging" "$dest" ${MANAGED_VERSION:+"$MANAGED_VERSION"}; then
       rm -rf -- "$staging"
       die "could not publish $dest"
     fi
@@ -334,17 +347,18 @@ extract_to() {
   fi
   "${prefix[@]}" chown -R root:root "$staging"
   "${prefix[@]}" chmod 0755 "$staging"
-  # Keep the user-owned helper unprivileged. Check the extracted bundle
-  # and running processes before moving the live installation.
-  if ! helper validate "$staging" "$dest"; then
-    "${prefix[@]}" rm -rf -- "$staging"
-    die "validation failed; existing install at $dest is unchanged"
-  fi
   # chrome-sandbox needs setuid root for the Electron sandbox to work.
   if [[ -L "$staging/chrome-sandbox" ]]; then
     "${prefix[@]}" rm -rf -- "$staging"
     die "refusing redirected chrome-sandbox; existing install at $dest is unchanged"
-  elif "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
+  fi
+  # Keep the user-owned helper unprivileged. Check the extracted bundle
+  # and running processes before moving the live installation.
+  if ! helper validate "$staging" "$dest" ${MANAGED_VERSION:+"$MANAGED_VERSION"}; then
+    "${prefix[@]}" rm -rf -- "$staging"
+    die "validation failed; existing install at $dest is unchanged"
+  fi
+  if "${prefix[@]}" test -f "$staging/chrome-sandbox"; then
     "${prefix[@]}" chmod 4755 "$staging/chrome-sandbox"
   fi
   if [[ -e "$dest" ]]; then

@@ -8,10 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
+
+	"github.com/biendo27/linux_maintain/internal/appsession"
 )
 
 var shaDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -30,51 +30,21 @@ func aptOnlyUpgrade(plan, name string) bool {
 	return install == 1
 }
 
-func (a app) processVisible() bool {
-	init, err := os.ReadFile(filepath.Join(a.proc, "1/comm"))
-	if err != nil || strings.TrimSpace(string(init)) != "systemd" {
-		return false
-	}
-	mounts, err := os.ReadFile(filepath.Join(a.proc, "mounts"))
-	return err == nil && !strings.Contains(string(mounts), "hidepid=")
+func (a app) desktopTarget() appsession.Target {
+	return appsession.Target{Name: a.name, Root: a.root, Proc: a.proc}
 }
 
-// Check comm even when exe is inaccessible across users. Discord's
-// post-install script matches process names by substring.
-func (a app) desktopIdle() bool {
-	if !a.processVisible() {
-		return false
+func (a app) processVisible() bool { return a.desktopTarget().Visible() }
+func (a app) desktopIdle() bool    { return a.desktopTarget().Idle() }
+
+func (a app) prepareDesktop() *appsession.Session {
+	s, err := a.desktopTarget().Prepare()
+	if errors.Is(err, appsession.ErrOptOut) {
+		fmt.Fprintln(a.out, "Skipped (automatic app closing disabled)")
+	} else if err != nil {
+		fmt.Fprintln(a.out, "Skipped (app running or process visibility limited)")
 	}
-	entries, err := os.ReadDir(a.proc)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if _, err := strconv.Atoi(entry.Name()); err != nil {
-			continue
-		}
-		dir := filepath.Join(a.proc, entry.Name())
-		name, err := os.ReadFile(filepath.Join(dir, "comm"))
-		if err != nil {
-			if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
-				continue // exited during the scan
-			}
-			return false
-		}
-		comm := strings.ToLower(strings.TrimSpace(string(name)))
-		if comm == a.name ||
-			(a.name == "discord" && strings.Contains(comm, "discord")) ||
-			(a.name == "vicinae" && strings.HasPrefix(comm, "vicinae-")) {
-			return false
-		}
-		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
-		exe = strings.TrimSuffix(exe, " (deleted)")
-		if strings.HasPrefix(exe, a.root+"/") ||
-			(a.name == "discord" && strings.Contains(exe, "/.config/discord/")) {
-			return false
-		}
-	}
-	return true
+	return s
 }
 
 func verifyDigest(path, digest string) error {
@@ -103,14 +73,15 @@ func (a app) upgrade(local installed, latest string, assets []asset, check bool)
 		fmt.Fprintln(a.out, "Skipped (no matching .deb with upstream SHA-256)")
 		return nil
 	}
-	if !a.desktopIdle() {
-		fmt.Fprintln(a.out, "Skipped (app running or process visibility limited)")
-		return nil
-	}
 	if check {
 		fmt.Fprintln(a.out, "Check only (matching .deb and SHA-256 published)")
 		return nil
 	}
+	session := a.prepareDesktop()
+	if session == nil {
+		return nil
+	}
+	defer session.Release()
 	path := filepath.Join(a.work, filename)
 	if err := a.fetch(item.URL, path, "1000000000", "240"); err != nil {
 		return err
@@ -121,7 +92,7 @@ func (a app) upgrade(local installed, latest string, assets []asset, check bool)
 	if err := a.checkDeb(path, local, latest); err != nil {
 		return err
 	}
-	return a.install(path, local, latest)
+	return a.install(path, local, latest, session)
 }
 
 func (a app) checkDeb(path string, local installed, latest string) error {
@@ -135,7 +106,7 @@ func (a app) checkDeb(path string, local installed, latest string) error {
 	return nil
 }
 
-func (a app) install(path string, local installed, latest string) error {
+func (a app) install(path string, local installed, latest string, session *appsession.Session) error {
 	// APT 3 requires acquisition even for a local file. Isolate the sources
 	// and insist on exactly one target before invoking privileged APT.
 	sources, parts := filepath.Join(a.work, "empty.list"), filepath.Join(a.work, "empty.d")
@@ -161,6 +132,29 @@ func (a app) install(path string, local installed, latest string) error {
 	current, err := a.installed()
 	if err != nil {
 		return err
+	}
+	if current == local && session.Running() {
+		// Do not close a session unless APT accepted the verified package
+		// and the user still has a valid sudo ticket.
+		if _, err := a.output("sudo", "-n", "-v"); err != nil {
+			return err
+		}
+		fmt.Fprintln(a.out, "Closing "+a.name+" for update")
+		if err := session.Shutdown(a.ctx); err != nil {
+			if a.ctx.Err() != nil {
+				return a.ctx.Err()
+			}
+			if errors.Is(err, appsession.ErrChanged) {
+				fmt.Fprintln(a.out, "Skipped (app running or package state changed)")
+			} else {
+				fmt.Fprintln(a.out, "Skipped (app did not close)")
+			}
+			return nil
+		}
+		current, err = a.installed()
+		if err != nil {
+			return err
+		}
 	}
 	if current != local || !a.desktopIdle() {
 		fmt.Fprintln(a.out, "Skipped (app running or package state changed)")

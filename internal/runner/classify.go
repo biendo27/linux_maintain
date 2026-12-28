@@ -9,7 +9,9 @@ import (
 )
 
 var appResults = map[string][3]string{
-	"Skipped (Vicinae app running or process visibility limited)": {"notice", "in_use", "quit Vicinae, or allow a service restart with MAINTAIN_RESTART_VICINAE=1"},
+	"Skipped (Vicinae app running or process visibility limited)": {"notice", "in_use", "could not safely restart Vicinae, check its user service and restart settings"},
+	"Skipped (automatic app closing disabled)":                    {"notice", "in_use", "automatic app closing disabled"},
+	"Skipped (app did not close)":                                 {"notice", "in_use", "app did not close in time"},
 	"No eligible installation":                                    {"skipped", "not_installed", "no eligible installation"},
 	"Skipped (package held)":                                      {"skipped", "held", "package held by APT"},
 	"Skipped (unrecognized installation)":                         {"skipped", "unknown_install", "unrecognized installation"},

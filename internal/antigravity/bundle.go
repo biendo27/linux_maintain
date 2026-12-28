@@ -11,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/biendo27/linux_maintain/internal/appsession"
 	"golang.org/x/sys/unix"
 )
 
@@ -152,10 +154,49 @@ func validate(dir, kind string) error {
 }
 
 func publish(stage, dest string) error {
-	return checkAndPublish(stage, dest, false)
+	return checkAndPublish(context.Background(), stage, dest, false, "")
 }
 
-func checkAndPublish(stage, dest string, checkOnly bool) error {
+// Only managed updates can close a session. Require an existing recognized
+// installation and exactly the newer version selected by Desktop.
+func closeForUpdate(ctx context.Context, stage, dest, kind, expected string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	parent := filepath.Dir(dest)
+	if parent != systemOpt && parent != filepath.Join(home, ".local/opt") {
+		return errors.New("unrecognized Antigravity installation directory")
+	}
+	if err := validate(dest, kind); err != nil {
+		return err
+	}
+	actual, err := version(stage, kind)
+	if err != nil || actual != expected {
+		return errors.New("unexpected staged Antigravity version")
+	}
+	old, err := version(dest, kind)
+	if err != nil {
+		return err
+	}
+	before, e1 := parseRelease(old)
+	after, e2 := parseRelease(actual)
+	if e1 != nil || e2 != nil || slices.Compare(before[:], after[:]) >= 0 {
+		return errors.New("expected a newer stable Antigravity version")
+	}
+	target := appsession.Target{Name: filepath.Base(dest), Root: dest, Proc: "/proc"}
+	session, err := target.Prepare()
+	if err != nil {
+		return err
+	}
+	defer session.Release()
+	if !session.PredatesInstaller(os.Getppid()) {
+		return appsession.ErrChanged
+	}
+	return session.Shutdown(ctx)
+}
+
+func checkAndPublish(ctx context.Context, stage, dest string, checkOnly bool, expected string) error {
 	kind := map[string]string{"antigravity": "Hub", "antigravity-ide": "IDE"}[filepath.Base(dest)]
 	if kind == "" || filepath.Dir(stage) != filepath.Dir(dest) || !strings.HasPrefix(stage, dest+".new.") || filepath.Clean(stage) != stage || filepath.Clean(dest) != dest {
 		return errors.New("expected sibling staging directory")
@@ -180,6 +221,14 @@ func checkAndPublish(stage, dest string, checkOnly bool) error {
 	if err != nil {
 		return err
 	}
+	if expected != "" {
+		if dest != target {
+			return errors.New("redirected Antigravity installation")
+		}
+		if err := closeForUpdate(ctx, stage, dest, kind, expected); err != nil {
+			return err
+		}
+	}
 	processes, err := filepath.Glob("/proc/[0-9]*/exe")
 	if err != nil {
 		return err
@@ -188,6 +237,9 @@ func checkAndPublish(stage, dest string, checkOnly bool) error {
 		if path, _ := os.Readlink(exe); strings.HasPrefix(path, target+"/") {
 			return fmt.Errorf("close Antigravity %s before updating", kind)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	// For system installs the shell performs the privileged move separately.
 	if checkOnly {
@@ -204,20 +256,25 @@ func Helper(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	if len(args) == 3 {
-		switch args[0] {
-		case "validate", "publish":
-			if err := checkAndPublish(args[1], args[2], args[0] == "validate"); err != nil {
-				return fmt.Errorf("Antigravity install refused: %w", err)
-			}
-			return nil
-		case "icon":
-			data, err := asar(args[1], "icon.png", 64<<20)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(args[2], data, 0644)
+	if len(args) == 3 && args[0] == "icon" {
+		data, err := asar(args[1], "icon.png", 64<<20)
+		if err != nil {
+			return err
 		}
+		return os.WriteFile(args[2], data, 0644)
+	}
+	if (len(args) == 3 || len(args) == 4) && (args[0] == "validate" || args[0] == "publish") {
+		var expected string
+		if len(args) == 4 {
+			expected = args[3]
+			if expected == "" {
+				return errors.New("missing Antigravity update version")
+			}
+		}
+		if err := checkAndPublish(ctx, args[1], args[2], args[0] == "validate", expected); err != nil {
+			return fmt.Errorf("Antigravity install refused: %w", err)
+		}
+		return nil
 	}
 	return errors.New("expected update-cli, validate STAGING DEST, publish STAGING DEST or icon ASAR OUTPUT")
 }

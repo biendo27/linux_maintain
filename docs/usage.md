@@ -18,7 +18,7 @@ For an existing shared Antigravity installation with `~/.local/opt/antigravity-b
 
 The personal launcher can use Hub and IDE in either `/opt` or `~/.local/opt`. The `agy-hub` and `agy-ide` links select the installation, even if an older copy remains elsewhere. Conflicting links stop the Antigravity update. If both links are missing and both apps are installed under `/opt`, the updater selects that pair and the health check reports missing launchers. Updating either system app requires sudo. The CLI and shared data remain in your home directory.
 
-Run `maintain --check` to verify the active launchers and desktop entries. The check looks in the `applications` directory under `XDG_DATA_HOME` (default `~/.local/share`), then each directory in `XDG_DATA_DIRS` (default `/usr/local/share:/usr/share`). A broken personal entry takes precedence over a working system entry. Close the selected application before updating it. The installer checks the staged files, including executable permissions, before replacing an existing bundle.
+Run `maintain --check` to verify the active launchers and desktop entries. The check looks in the `applications` directory under `XDG_DATA_HOME` (default `~/.local/share`), then each directory in `XDG_DATA_DIRS` (default `/usr/local/share:/usr/share`). A broken personal entry takes precedence over a working system entry. The standalone unattended installer refuses a running application. Managed updates can close the selected Hub or IDE after checking the staged files and version.
 
 ## Upgrade an existing Zsh setup
 
@@ -48,16 +48,20 @@ Ctrl+C cancels a run. Exit codes are 0 for success including notices, 1 for fail
 
 ### Application updates
 
-Each default, `--update` or `--full` run of `maintain` or `update-all` checks the five apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation. Close desktop apps before running the command. Apps in use are checked again on the next run.
+Each default, `--update` or `--full` run of `maintain` or `update-all` checks the five apps below, regardless of previous check dates. With sudo it installs eligible updates one at a time and verifies the installed versions. Without sudo it checks releases in parallel and skips installation.
+
+**Save your work before updating.** For Discord, Orca IDE, Openscreen and managed Antigravity Hub or IDE, the updater can ask the current user's recognized main process to exit with SIGTERM after validating an upgrade. It waits up to 12 seconds and skips replacement if the app stays open. It does not force-kill processes, close the desktop login or reopen GUI windows. The helper avoids closing the IDE hosting the command. Run `MAINTAIN_CLOSE_APPS=0 maintain --update` to leave running applications and their services alone during these managed updates.
 
 | Installed copy | Update behavior |
 |---|---|
 | Orca IDE and Openscreen | Match the official GitHub release and verify its SHA-256. |
 | Discord | Use the official stable amd64 Debian package over HTTPS. The CDN provides an MD5 transfer checksum, without an independent publisher signature. The installer can stop Discord and clear its caches. Keep Discord closed until installation finishes. |
-| Vicinae | Verify the AppImage SHA-256 and extract with `unsquashfs` from `squashfs-tools`. Replace the recognized bundle in `/usr/local/lib/vicinae` while keeping the launchers, including an existing `vicinae-node`. Close the background server too. |
+| Vicinae | Verify the AppImage SHA-256 and extract with `unsquashfs` from `squashfs-tools`. Replace the recognized bundle in `/usr/local/lib/vicinae` while keeping the launchers, including an existing `vicinae-node`. |
 | Ollama | Verify the Linux release and any matching GPU add-ons with SHA-256. Requires `zstd`, `ss` and the standard systemd service. Downloads can total several GB. Skip active clients, loaded models and uncertain service states. Keep an inactive service stopped. Briefly stop an idle running service during replacement, then verify the server version. Model data remains outside the replaced files. |
 
-Vicinae can stay active after its window closes. Use `MAINTAIN_RESTART_VICINAE=1 maintain --update` to allow a brief restart of its standard user service for this run. This runs the usual updates too. The updater prepares the new bundle first, waits for the server and its processes to exit, then checks the new version and pings the restarted server. It leaves a stopped launcher stopped. Without the opt-in it skips an active launcher.
+Vicinae can stay active after its window closes. The updater prepares the new bundle, briefly stops its standard user service, then starts and pings it after verifying the new version. An inactive service stays stopped. Set `MAINTAIN_RESTART_VICINAE=0` to opt out for Vicinae alone.
+
+For Ollama, a predownloaded release archive with its official filename under `$XDG_CACHE_HOME/update-all/ollama/` (normally `~/.cache/update-all/ollama/`) can be consumed once on the same filesystem as the home directory. The updater checks the latest official SHA-256 and downloads again on mismatch. It removes staged archives after extraction and the previous runtime after successful installation. Models and configuration stay in place.
 
 For Debian packages, the updater checks ownership, hold status, package name, architecture and version, then simulates the APT transaction. It skips plans affecting other packages. Failed package transactions are reported without automatic retries or rollback.
 

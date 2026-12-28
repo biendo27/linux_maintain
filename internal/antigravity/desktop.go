@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/biendo27/linux_maintain/internal/api"
+	"github.com/biendo27/linux_maintain/internal/appsession"
 )
 
 const launchers = ".local/opt/antigravity-bin"
@@ -139,7 +140,12 @@ func Desktop(r api.Run, sudo bool) {
 			r.Record(label, "ok", current+" current")
 			continue
 		}
-		if r.Step(label, append([]string{installer, "-y"}, flags...), 1600, api.Options{NoRetry: true}) {
+		target := appsession.Target{Name: app.dir, Root: dir, Proc: "/proc"}
+		if !appsession.AutoClose() && !target.Idle() {
+			r.Record(label, "notice", "automatic app closing disabled")
+			continue
+		}
+		if r.Step(label, append([]string{installer, "-y", "--managed-update", found[1]}, flags...), 1600, api.Options{NoRetry: true}) {
 			if installed, err := version(dir, app.kind); err != nil || !recent(installed) {
 				r.Record(label, "failed", "updated version could not be verified")
 			}

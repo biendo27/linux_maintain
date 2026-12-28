@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/biendo27/linux_maintain/internal/appsession"
 )
 
-// Vicinae normally starts at login. Only an explicit opt-in can interrupt
-// its user service, and only the known launcher unit is eligible.
+// Vicinae normally starts at login. Only its standard user service can
+// be stopped and restored automatically.
 func (a app) managedVicinae() bool {
 	if !a.processVisible() {
 		return false
@@ -38,8 +40,11 @@ func (a app) vicinaeReady() (bool, bool) {
 	if a.desktopIdle() {
 		return false, true
 	}
-	if os.Getenv("MAINTAIN_RESTART_VICINAE") == "1" && a.managedVicinae() {
-		return true, true
+	switch os.Getenv("MAINTAIN_RESTART_VICINAE") {
+	case "", "1":
+		if appsession.AutoClose() && a.managedVicinae() {
+			return true, true
+		}
 	}
 	return false, false
 }

@@ -191,7 +191,7 @@ func (r *desktopRun) Step(name string, cmd []string, seconds int, opts ...api.Op
 		r.events = append(r.events, name)
 		return true
 	}
-	want := []string{"-y", "--only-hub"}
+	want := []string{"-y", "--managed-update", "3.0.0", "--only-hub"}
 	if !r.system {
 		want = append(want, "--user")
 	}

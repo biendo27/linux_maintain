@@ -16,16 +16,17 @@ func (a app) upgradeDiscord(local installed, latest string, check bool) error {
 		fmt.Fprintln(a.out, "Check only (official Discord .deb available)")
 		return nil
 	}
-	if !a.desktopIdle() {
-		fmt.Fprintln(a.out, "Skipped (app running or process visibility limited)")
+	session := a.prepareDesktop()
+	if session == nil {
 		return nil
 	}
+	defer session.Release()
 	path := filepath.Join(a.work, "Discord.deb")
 	if err := a.fetchDiscord(path, local, latest); err != nil {
 		fmt.Fprintln(a.out, "Manual update via https://discord.com/download (cannot verify Discord package)")
 		return err
 	}
-	return a.install(path, local, latest)
+	return a.install(path, local, latest, session)
 }
 
 func (a app) fetchDiscord(path string, local installed, latest string) error {
